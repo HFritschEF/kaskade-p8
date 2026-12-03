@@ -1,0 +1,25 @@
+Kaskade P8 – polyphoner Ladder-Synthesizer (VST3 / Audio Unit / Standalone)
+=========================================================================
+
+Installation
+1. Rechtsklick auf „Installieren.command“ > „Öffnen“ > „Öffnen“ bestätigen.
+   (Ein Doppelklick wird von macOS beim ersten Mal blockiert, weil das Plugin
+   nicht über einen kostenpflichtigen Apple-Entwickleraccount notarisiert ist.)
+2. DAW neu starten. Logic: Instrument-Slot > AU-Instrumente > Kaskade > Kaskade P8.
+   Ableton/Bitwig/Reaper/Cubase: VST3 > Kaskade P8.
+
+Falls macOS trotzdem meldet, das Programm sei beschädigt oder nicht zu öffnen,
+im Terminal einmal ausführen (Pfad an deinen Download-Ordner anpassen):
+   xattr -dr com.apple.quarantine ~/Downloads/Kaskade-P8-macOS
+und danach Installieren.command erneut öffnen.
+
+Bedienung
+- Knöpfe vertikal ziehen, Doppelklick = Grundwert, Shift = fein.
+- Wahlschalter (Taster mit LEDs) durch Klicken weiterschalten.
+- Presets 1–12: „Store“ speichert den Klang auf dem gewählten Platz
+  (~/Library/Application Support/Kaskade/UserSlots.xml), „Factory“ stellt ihn wieder her.
+- „Quality“ 8× ist Standard (höchste Klangqualität, ca. 15 % eines Kerns bei 8 Stimmen).
+- MIDI: Noten, Anschlag, Pitch Bend, Mod-Rad (CC1), Sustain (CC64).
+
+Deinstallieren: die drei Dateien aus ~/Library/Audio/Plug-Ins/VST3,
+~/Library/Audio/Plug-Ins/Components und ~/Applications löschen.
