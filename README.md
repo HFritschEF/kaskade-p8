@@ -4,6 +4,10 @@ Polyphoner Ladder-Synthesizer im Geist eines 37-Tasten-Analogklassikers – als 
 
 ## Mac-Version bekommen
 
+**Direkt auf dem Mac bauen (empfohlen):** Repo herunterladen (grüner Button „Code“ → „Download ZIP“), entpacken, im Terminal `bash ~/Downloads/kaskade-p8-main/build-mac.sh` ausführen. Das Skript installiert bei Bedarf die Apple Command Line Tools und CMake, baut VST3/AU/App, testet und installiert alles (ca. 5–10 Minuten).
+
+**Alternativ über GitHub Actions:**
+
 Jeder Push auf `main` baut über GitHub Actions ein Universal-Paket (Apple Silicon + Intel):
 **Actions → „macOS Build“ → letzter Lauf → Artifact „Kaskade-P8-macOS“** herunterladen, entpacken, `LIESMICH.txt` folgen.
 Ein Tag `v1.0.0` erzeugt zusätzlich ein Release mit der Zip-Datei.
