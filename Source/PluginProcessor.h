@@ -25,7 +25,7 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 3.0; }
 
-    int getNumPrograms() override { return (int) kaskade::factory().size(); }
+    int getNumPrograms() override { return kaskade::numPresets(); }
     int getCurrentProgram() override { return currentProgram.load(); }
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override;
@@ -51,6 +51,7 @@ public:
     std::atomic<int> currentProgram { 0 };
     std::atomic<bool> edited { false };
     double getEngineSampleRate() const { return sr; }
+    std::atomic<double> hostBpm { 0 };
     // Oszilloskop: Ringpuffer der Ausgabe
     static constexpr int SCOPE = 4096;
     std::array<float, SCOPE> scope {};

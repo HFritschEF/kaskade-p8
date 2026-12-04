@@ -1,0 +1,82 @@
+// AUTOMATISCH ERZEUGT von tools/gen_data.py aus tools/library.py – nicht von Hand ändern.
+// Parameter, Anzeigeformate und Preset-Bibliothek (10 Kategorien x 10 Presets), deckungsgleich mit der Web-Version.
+#pragma once
+#include "Engine.h"
+#include <string>
+#include <vector>
+#include <cstdio>
+#include <cmath>
+#include <utility>
+
+namespace kaskade {
+
+enum class Kind { Knob, Choice, Toggle };
+enum class Fmt { Hz, Sec, Pct, Semi, Oct, Drive, Wave, Cents, Bip, Bpm, Db, None };
+
+struct ParamDef {
+    int index; const char* id; const char* name; const char* section; Kind kind;
+    double min, max, def; bool log; Fmt fmt;
+    std::vector<std::string> opts; std::vector<double> vals;
+};
+
+inline const std::vector<ParamDef>& params() {
+    static const std::vector<ParamDef> P = {
+@PARAMS@
+    };
+    return P;
+}
+
+inline bool isGlobal(int i) { return @GLOBAL@; }
+
+inline std::string format(const ParamDef& d, double v) {
+    char b[64];
+    auto sg = [&](double x, int dec, const char* u) { std::snprintf(b, sizeof b, "%s%.*f%s", x >= 0 ? "+" : "-", dec, std::abs(x), u); return std::string(b); };
+    if (d.kind == Kind::Choice) { for (size_t i = 0; i < d.vals.size(); ++i) if (std::abs(d.vals[i] - v) < 1e-6) return d.opts[i]; return d.opts.empty() ? "" : d.opts[0]; }
+    if (d.kind == Kind::Toggle) return v > .5 ? "On" : "Off";
+    switch (d.fmt) {
+        case Fmt::Hz: if (v < 1000) std::snprintf(b, sizeof b, v < 10 ? "%.2f Hz" : v < 100 ? "%.1f Hz" : "%.0f Hz", v); else std::snprintf(b, sizeof b, "%.2f kHz", v / 1000); return b;
+        case Fmt::Sec: if (v < 1) std::snprintf(b, sizeof b, "%.0f ms", v * 1000); else std::snprintf(b, sizeof b, "%.2f s", v); return b;
+        case Fmt::Pct: std::snprintf(b, sizeof b, "%.0f %%", v * 100); return b;
+        case Fmt::Bip: return sg(v * 100, 0, " %");
+        case Fmt::Semi: return sg(v, 2, " st");
+        case Fmt::Oct: return sg(v, 1, " oct");
+        case Fmt::Drive: std::snprintf(b, sizeof b, "%.1fx", v); return b;
+        case Fmt::Cents: std::snprintf(b, sizeof b, "%.0f ct", v * 100); return b;
+        case Fmt::Bpm: std::snprintf(b, sizeof b, "%.0f BPM", v); return b;
+        case Fmt::Db: return sg(v, 1, " dB");
+        case Fmt::Wave: {
+            static const char* WN[] = { "Triangle", "Saw", "Square", "Pulse" };
+            int i = (int) std::floor(v + 1e-6); double f = v - i;
+            if (i >= 3) return "Pulse 8 %";
+            if (f < .03) return WN[i]; if (f > .97) return WN[i + 1];
+            std::snprintf(b, sizeof b, "%s > %s %.0f%%", WN[i], WN[i + 1], f * 100); return b;
+        }
+        default: std::snprintf(b, sizeof b, "%.3f", v); return b;
+    }
+}
+
+struct Preset { const char* name; std::vector<std::pair<const char*, double>> v; };
+struct Category { const char* name; std::vector<Preset> presets; };
+
+inline const std::vector<Category>& library() {
+    static const std::vector<Category> L = {
+@LIBRARY@
+    };
+    return L;
+}
+inline int numPresets() { int n = 0; for (auto& c : library()) n += (int) c.presets.size(); return n; }
+inline const Preset& presetAt(int i, int* cat = nullptr, int* slot = nullptr) {
+    for (int c = 0; c < (int) library().size(); ++c) {
+        const int n = (int) library()[(size_t) c].presets.size();
+        if (i < n) { if (cat) *cat = c; if (slot) *slot = i; return library()[(size_t) c].presets[(size_t) i]; }
+        i -= n;
+    }
+    return library()[0].presets[0];
+}
+inline void presetValues(int i, double* out) {
+    for (auto& d : params()) out[d.index] = d.def;
+    for (auto& kv : presetAt(i).v)
+        for (auto& d : params()) if (std::string(kv.first) == d.id) out[d.index] = kv.second;
+}
+
+} // namespace kaskade

@@ -220,19 +220,32 @@ Content::Content(KaskadeProcessor& p)
         b->onStateChange = [b] { b->led = b->getToggleState(); b->repaint(); };
         b->onClick = [this, idx, b] { if (b->isMouseOverOrDragging()) showParam(idx); };
     }
-    for (int i = 0; i < (int) factory().size(); ++i) {
+    for (int i = 0; i < 10; ++i) {
         auto* b = presets.add(new PadButton(BPreset, juce::String(i + 1)));
         b->setBounds(centred(LY::presets[i][0], LY::presets[i][1], LY::PBW, LY::PBH));
-        b->onClick = [this, i] { proc.setCurrentProgram(i); lcd.line2 = "Preset geladen"; lcd.line3 = factory()[(size_t) i].name; lastParamShown = -1; };
+        b->onClick = [this, i] {
+            const int bank = proc.getCurrentProgram() / 10;
+            proc.setCurrentProgram(bank * 10 + i);
+            lcd.line2 = "Preset geladen"; lcd.line3 = presetAt(bank * 10 + i).name; lastParamShown = -1;
+        };
         addAndMakeVisible(b);
     }
     auto mk = [this](std::unique_ptr<PadButton>& b, BtnKind k, const char* t, LY::Rect r) {
         b = std::make_unique<PadButton>(k, t); b->setBounds(centred(r.x, r.y, r.w, r.h)); addAndMakeVisible(*b);
     };
     mk(store, BWide, "Store", LY::btn_store); mk(fact, BWide, "Factory", LY::btn_fact);
-    mk(oup, BOct, "+", LY::btn_oup); mk(odn, BOct, "-", LY::btn_odn); mk(panic, BTop, "Panic", LY::btn_pow);
+    mk(oup, BOct, "+", LY::btn_oup); mk(odn, BOct, "-", LY::btn_odn); mk(panic, BTop, "Panic", LY::btn_panic);
+    mk(bdn, BWide, "Bank -", LY::btn_bdn); mk(bup, BWide, "Bank +", LY::btn_bup);
+    auto bankStep = [this](int d) {
+        const int nb = (int) library().size();
+        const int bank = ((proc.getCurrentProgram() / 10) + d + nb) % nb;
+        proc.setCurrentProgram(bank * 10);
+        lcd.line2 = "Bank " + juce::String(bank + 1) + " / " + juce::String(nb); lcd.line3 = library()[(size_t) bank].name; lastParamShown = -1;
+    };
+    bdn->onClick = [bankStep] { bankStep(-1); };
+    bup->onClick = [bankStep] { bankStep(1); };
     store->onClick = [this] { proc.storeUserSlot(); lcd.line2 = "Gespeichert auf Platz " + juce::String(proc.getCurrentProgram() + 1); lcd.line3 = {}; lastParamShown = -1; };
-    fact->onClick = [this] { proc.restoreFactorySlot(); lcd.line2 = "Werksklang wiederhergestellt"; lcd.line3 = factory()[(size_t) proc.getCurrentProgram()].name; lastParamShown = -1; };
+    fact->onClick = [this] { proc.restoreFactorySlot(); lcd.line2 = "Werksklang wiederhergestellt"; lcd.line3 = presetAt(proc.getCurrentProgram()).name; lastParamShown = -1; };
     oup->onClick = [this] { keys.octave = juce::jmin(2, keys.octave + 1); proc.keyboardState.allNotesOff(1); keys.repaint(); repaint(130, 670, 64, 24); };
     odn->onClick = [this] { keys.octave = juce::jmax(-2, keys.octave - 1); proc.keyboardState.allNotesOff(1); keys.repaint(); repaint(130, 670, 64, 24); };
     panic->onClick = [this] { proc.requestPanic(); };
@@ -290,14 +303,16 @@ void Content::tick() {
         double ref[NUM_PARAMS]; proc.programValues(prog, ref);
         for (auto& d : params()) if (!isGlobal(d.index) && std::abs(proc.engineValue(d.index) - ref[d.index]) > 1e-4 * (1 + std::abs(ref[d.index]))) { edited = true; break; }
     }
-    for (int i = 0; i < presets.size(); ++i) { const bool on = i == prog; if (presets[i]->led != on) { presets[i]->led = on; presets[i]->repaint(); } }
+    for (int i = 0; i < presets.size(); ++i) { const bool on = i == prog % 10; if (presets[i]->led != on) { presets[i]->led = on; presets[i]->repaint(); } }
     // Wert-Änderungen (Automation, Host) im LCD zeigen
     for (int i = 0; i < NUM_PARAMS; ++i) {
         const double v = proc.engineValue(i);
         if (v != lastVals[i]) { lastVals.set(i, v); if (i == lastParamShown) showParam(i); }
     }
-    lcd.line1 = juce::String(prog + 1).paddedLeft('0', 2) + " " + factory()[(size_t) prog].name + (proc.hasUserSlot(prog) ? " .U" : "") + (edited ? " *" : "");
-    lcd.status = juce::String((int) proc.engineValue(os)) + "x OS - " + juce::String(proc.getEngineSampleRate() / 1000.0, 1) + " kHz - Plugin";
+    { int c = 0, sl = 0; const auto& pr = presetAt(prog, &c, &sl);
+      lcd.line1 = juce::String(library()[(size_t) c].name) + " " + juce::String(sl + 1).paddedLeft('0', 2) + " " + pr.name + (proc.hasUserSlot(prog) ? " .U" : "") + (edited ? " *" : ""); }
+    const double bpm = proc.hostBpm.load();
+    lcd.status = juce::String((int) proc.engineValue(os)) + "x OS - " + juce::String(proc.getEngineSampleRate() / 1000.0, 1) + " kHz" + (bpm > 0 ? " - " + juce::String(bpm, 1) + " BPM" : "");
     if (lcd.line2.isEmpty()) { lcd.line2 = "Bereit"; lcd.line3 = {}; }
     lcd.repaint();
     bendWheel.setShown((proc.shownBend.load() + 1) / 2); modWheel.setShown(proc.shownMod.load());
@@ -308,9 +323,9 @@ void Content::tick() {
 KaskadeEditor::KaskadeEditor(KaskadeProcessor& p) : AudioProcessorEditor(p), proc(p), content(p) {
     addAndMakeVisible(content);
     setResizable(true, true);
-    setResizeLimits(620, 410, 1984, 1312);
+    setResizeLimits(880, 410, 2640, 1230);
     if (auto* c = getConstrainer()) c->setFixedAspectRatio((double) LY::W / LY::H);
-    setSize(1116, 738);
+    setSize(1408, 656);
     startTimerHz(30);
 }
 void KaskadeEditor::resized() {

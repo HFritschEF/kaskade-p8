@@ -102,6 +102,9 @@ void KaskadeProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
         if (v != applied[(size_t) i]) { applied[(size_t) i] = v; engine.set(i, v); }
     }
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
+    double bpm = 0;
+    if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) if (auto b = pos->getBpm()) bpm = *b;
+    engine.setHostTempo(bpm); hostBpm = bpm;
 
     const float b = uiBend.load(), m = uiMod.load();
     if (uiBendActive.load() || b != lastBend) { if (b != lastBend) { engine.setBend(b); shownBend = b; } lastBend = b; }
@@ -139,7 +142,9 @@ void KaskadeProcessor::setCurrentProgram(int index) {
 }
 
 const juce::String KaskadeProcessor::getProgramName(int index) {
-    return juce::isPositiveAndBelow(index, getNumPrograms()) ? juce::String(factory()[(size_t) index].name) : juce::String();
+    if (!juce::isPositiveAndBelow(index, getNumPrograms())) return {};
+    int c = 0; const auto& pr = presetAt(index, &c);
+    return juce::String(library()[(size_t) c].name) + ": " + pr.name;
 }
 
 juce::File KaskadeProcessor::slotFile() const {

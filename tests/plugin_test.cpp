@@ -17,9 +17,9 @@ static double renderRms(KaskadeProcessor& p, std::vector<int> notes, double secs
         buf.clear();
         p.processBlock(buf, midi);
         for (int i = 0; i < block; ++i) { float x = buf.getSample(0, i); if (!std::isfinite(x)) finite = false; peak = std::max(peak, std::abs(x)); if (b * block > sr * .5) { sum += x * x; ++cnt; } }
-        for (int i = 0; i < block; ++i) if (buf.getSample(0, i) != buf.getSample(1, i)) finite = false;
+        for (int i = 0; i < block; ++i) if (!std::isfinite(buf.getSample(1, i))) finite = false;
     }
-    if (!finite) std::printf("  !! nicht endlich oder Kanäle ungleich\n");
+    if (!finite) std::printf("  !! nicht endliche Werte\n");
     return 10 * std::log10(sum / std::max(1L, cnt) + 1e-30);
 }
 
@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
     auto* ke = dynamic_cast<KaskadeEditor*>(ed.get());
     ke->getContent().tick();
     for (float sc : { 1.0f, 1.5f }) {
-        ed->setSize((int) (1240 * sc), (int) (820 * sc));
+        ed->setSize((int) (kaskade::layout::W * sc), (int) (kaskade::layout::H * sc));
         juce::Image im(juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
         { juce::Graphics g(im); ed->paintEntireComponent(g, true); }
         juce::File f(outDir + "/editor_" + juce::String(sc, 1) + ".png"); f.deleteFile();

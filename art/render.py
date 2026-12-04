@@ -87,7 +87,7 @@ for (x, y, w, h, title) in S.sections:
     d.text(((x + 12) * SC, y * SC), title, font=leg, fill=240, anchor='lm')
 
 # Knöpfe: Skalen, Beschriftung, Schatten
-bip = {'o2freq', 'feg'}
+bip = {'o2freq', 'feg', 'pmfe', 'pmo2', 'henv'}
 for k in S.knobs:
     kid, x, y, sz, label = k[:5]
     side = k[5] if len(k) > 5 else None
@@ -131,7 +131,7 @@ ctext(162, 699, 'Octave', small)
 bf = font(38, 820, 75, True)
 d.text((62 * SC, 46 * SC), 'Kaskade', font=bf, fill=245, anchor='ls')
 tw = d.textlength('Kaskade', font=bf)
-d.text((62 * SC + tw + 12 * SC, 45 * SC), 'P8 · polyphonic ladder synthesizer', font=font(15, 520), fill=150, anchor='ls')
+d.text((62 * SC + tw + 12 * SC, 45 * SC), S.SUBTITLE, font=font(15, 520), fill=150, anchor='ls')
 
 inkA = np.asarray(ink, np.float32) / 255
 inkA *= np.clip(1 - .18 * np.abs(fbm(H, W, [.7], [1])), .5, 1)   # leicht unregelmäßiger Druck
@@ -172,7 +172,7 @@ inner = (xx >= lx) & (xx < lx + lw) & (yy >= ly) & (yy < ly + lh)
 img[inner] = [10, 18, 60]
 
 # ---------------- Schrauben ----------------
-for (sx, sy) in [(51, 20), (1189, 20), (51, 586), (1189, 586)]:
+for (sx, sy) in [(51, 20), (S.W - 51, 20), (51, 586), (S.W - 51, 586)]:
     cx, cy = sx * SC, sy * SC
     rr = np.hypot(xx - cx, yy - cy) / (5.2 * SC)
     m = rr < 1.15
@@ -308,7 +308,7 @@ def pad(w, h, pressed=False, led=False):
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGBA').resize((W2 // N, H2 // N), Image.LANCZOS)
 
 
-pads = {'preset': S.PB, 'sel': (24, 24), 'tog': (36, 24), 'wide': (106, 24), 'oct': (38, 30), 'top': (78, 30)}
+pads = {'preset': S.PB, 'sel': (24, 24), 'tog': (36, 24), 'wide': (100, 24), 'oct': (38, 30), 'top': (78, 30)}
 for name, (w, h) in pads.items():
     save(pad(w, h, False, name == 'tog'), f'btn_{name}.png')
     save(pad(w, h, True, name == 'tog'), f'btn_{name}_dn.png')

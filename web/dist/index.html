@@ -17,9 +17,9 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Roboto Condensed',system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(10px,2.5vw,36px) max(2vw,8px)}
-.wrap{max-width:1736px;margin:0 auto;overflow-x:auto;overflow-y:hidden}
+.wrap{max-width:2288px;margin:0 auto;overflow-x:auto;overflow-y:hidden}
 .fit{position:relative;margin:0 auto}
-.stage{position:absolute;left:0;top:0;width:1240px;height:820px;transform-origin:0 0;border-radius:18px;box-shadow:0 40px 70px -30px rgba(0,0,0,.75),0 10px 24px -10px rgba(0,0,0,.5);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.stage{position:absolute;left:0;top:0;width:1760px;height:820px;transform-origin:0 0;border-radius:18px;box-shadow:0 40px 70px -30px rgba(0,0,0,.75),0 10px 24px -10px rgba(0,0,0,.5);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .stage>img.bg{position:absolute;inset:0;width:100%;height:100%;border-radius:18px;pointer-events:none}
 .a{position:absolute}
 .kn{border-radius:50%;touch-action:none;cursor:ns-resize}
@@ -51,7 +51,7 @@ button{all:unset;cursor:pointer}
 .keys{position:absolute;touch-action:none}
 .keys img{position:absolute;pointer-events:none}
 .keys .hit{position:absolute}
-.help{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 32px;font-size:16px}
+.help{max-width:1500px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 32px;font-size:16px}
 .help h2{font:600 21px/1.2 'Roboto Condensed',sans-serif;margin:0 0 4px}
 .help p{margin:0;max-width:62ch}
 kbd{font:14px 'Share Tech Mono',monospace;padding:0 4px;border-radius:3px;background:light-dark(#c3bcb1,#262626)}
@@ -66,33 +66,46 @@ kbd{font:14px 'Share Tech Mono',monospace;padding:0 4px;border-radius:3px;backgr
 </div>
 <section class="band help">
  <div><h2>Spielen</h2><p>Tasten anklicken oder berühren – je weiter unten auf der Taste, desto stärker der Anschlag. Computertastatur: <kbd>A</kbd>–<kbd>Ä</kbd> spielt, <kbd>W E T Z U O P</kbd> die schwarzen Tasten, <kbd>Y</kbd>/<kbd>X</kbd> Oktave. MIDI-Keyboards gehen hier nicht: Der Artifact-Viewer blockiert MIDI. Dafür gibt es das Plugin.</p></div>
- <div><h2>Bedienen</h2><p>Knöpfe vertikal ziehen, <kbd>Shift</kbd> für fein, Doppelklick setzt den Grundwert, Mausrad und Pfeiltasten gehen auch. Wahlschalter durch Drücken weiterschalten. „Store“ speichert den Klang auf dem gewählten Platz in diesem Browser, „Factory“ stellt ihn wieder her.</p></div>
- <div><h2>Klangerzeugung</h2><p>8 Stimmen, intern 2×/4×/8× überabgetastet. Bandbegrenzte VCOs mit Hard-Sync und phasenstarrem Sub-Oszillator, nichtlineares Transistor-Ladder-Filter ohne Rückkopplungsverzögerung mit kalibrierter Selbstoszillation. „Drift“ regelt Bauteiltoleranzen, Asymmetrie, Temperaturdrift, VCO-Jitter und Grundrauschen. Dieselbe Engine steckt im VST3/AU-Plugin.</p></div>
+ <div><h2>Presets</h2><p>10 Bänke mit je 10 Klängen: Bass, Lead, Pad, Keys, Brass, Strings, Pluck, Arp, Poly Mod, Atmos. „Bank −/+“ wechselt die Bank, die Tasten 1–10 wählen den Klang. Alle Presets sind auf gleiche Lautheit eingemessen. „Store“ speichert den Klang auf dem gewählten Platz in diesem Browser, „Factory“ stellt ihn wieder her.</p></div>
+ <div><h2>Moog trifft Prophet</h2><p>Moog-Kern: Transistor-Ladder mit 6–24 dB, Multidrive, Mixer-Feedback, zwei Mod-Busse. Prophet-Seite: Poly Mod (Filterhüllkurve und Oszillator 2 auf Freq A, Shape A, Ladder, Hochpass – bei Hard-Sync zieht Freq den synchronisierten Oszillator), resonanter 2-Pol-Hochpass, Osc 2 Low Freq / Key Track, Slop, Pan Spread, Stereo-Distortion, zwei Effekte (Chorus, Phaser, Flanger | Delay, Room, Hall) und Arpeggiator.</p></div>
 </section>
 <script>
 {
 /* ===================== DSP ENGINE ===================== */
 class Engine{
+ static get P2(){if(!Engine._p2){Engine._p2=new Float64Array(130);for(let i=0;i<130;i++)Engine._p2[i]=Math.pow(2,i-64)}return Engine._p2}
+ static get KEYS(){return['l1wave','l1rate','l1pitch','l1filt','l1pwm','l2wave','l2rate','l2pitch','l2filt','l2pwm','gon','glide','o1oct','o1wave','o2oct','o2freq','o2wave','sync','m1','msub','m2','mnoise','mfb','cut','res','drive','slope','kbd','feg','fa','fd','fs','fr','aa','ad','as','ar','mode','os','bendr','udet','analog','vel','vol','pmfe','pmo2','pmfreq','pmshape','pmlpf','pmhpf','hcut','hres','henv','hkbd','o2lo','o2kt','dist','spread','fxa','fxam','fxar','fxad','fxb','fxbm','fxbt','fxbf','arp','arpl','arpm','arpo','arpr','tempo','plev','lcut','lhcut']}
+ // Kaskade P8 v3 – Moog-Kern (Ladder, Multidrive, Feedback, 2 Mod-Busse) + Prophet-Erweiterungen
+ // (Poly Mod, 2-Pol-Hochpass, Osc-2 Low-Freq/Key-Track, Stereo-Spread, Distortion, Dual-FX, Arpeggiator)
  constructor(sr,init){
-  this.sr=sr;this.p={};this.s={};this.os=0;
-  this.SK=['lcut','res','drive','m1','msub','m2','mnoise','mfb','o1wave','o2wave','o2freq','vol','feg','kbd'];
+  this.sr=sr;this.os=0;
+  this.SK=['lcut','res','drive','m1','msub','m2','mnoise','mfb','o1wave','o2wave','o2freq','vol','feg','kbd',
+   'lhcut','hres','henv','pmfe','pmo2','dist','spread','plev','fxam','fxad','fxbm','fxbf','fxbt','fxar'];
+  this.sv=new Float64Array(this.SK.length);this.tg=new Float64Array(this.SK.length);this.ix={};this.SK.forEach((k,i)=>this.ix[k]=i);
+  this.p={};for(const k of Engine.KEYS)this.p[k]=0;this.p.lcut=10;this.p.lhcut=4.3;
   this.sa=1-Math.exp(-1/(0.012*sr));
-  this.V=[];for(let i=0;i<8;i++)this.V.push(this.nv());
+  this.V=[];for(let i=0;i<8;i++)this.V.push(this.nv(i));
   this.L1={ph:0,sh:0,o:0};this.L2={ph:.25,sh:0,o:0};
   this.bend=0;this.mw=0;this.sus=false;this.stack=[];this.age=0;this.last=60;
-  this.dx=0;this.dy=0;this.dp=1/(0.35*sr);this.dk=1/(0.5*sr);this.w1=[0,1,0,.5];this.w2=[0,1,0,.5];
+  this.dx=[0,0];this.dy=[0,0];this.dp=1/(0.35*sr);this.dk=1/(0.5*sr);this.w1=[0,1,0,.5];this.w2=[0,1,0,.5];
+  this.hostTempo=0;this.held=[];this.arpNotes=[];this.arpPos=0;this.arpCnt=0;this.arpOn=-1;this.arpVel=.8;this.arpIdx=-1;this.arpDir=1;this.latchHeld=false;
+  this.initFx();
   this.setAll(init);if(!this.os)this.setOS(4);
  }
- nv(){const r=Math.random,g=()=>(r()+r()+r()-1.5)/1.5;
-  return{note:60,vel:1,gate:false,act:false,held:false,age:0,pitch:60,tgt:60,uo:0,p1:r(),p2:r(),ps:0,sq:1,sd:0,o1d:0,o2d:0,
-   fe:0,fst:0,ae:0,ast:0,s0:0,s1:0,s2:0,s3:0,fb:0,da:0,db:0,dc:0,ta:0,tb:0,tc:0,ja:0,jb:0,nl:0,e1:0,e2:0,e3:0,
-   c1:g()*.02,c2:g()*.02,tcf:g()*.05,te:1+g()*.05,tr:1+g()*.03,bias:.015+r()*.025}}
- setAll(o){for(const k in o)this.set(k,o[k]);for(const k of this.SK)this.s[k]=this.p[k];}
+ nv(i){const r=Math.random,g=()=>(r()+r()+r()-1.5)/1.5;
+  return{i,note:60,vel:1,gate:false,act:false,held:false,age:0,pitch:60,tgt:60,uo:0,p1:r(),p2:r(),sq:1,sd:0,o1d:0,o2d:0,
+   fe:0,fst:0,ae:0,ast:0,s0:0,s1:0,s2:0,s3:0,h1:0,h2:0,fb:0,da:0,db:0,dc:0,ta:0,tb:0,tc:0,ja:0,jb:0,nl:0,e1:0,e2:0,e3:0,
+   c1:g()*.02,c2:g()*.02,tcf:g()*.05,te:1+g()*.05,tr:1+g()*.03,bias:.015+r()*.025,spc:-1,pl:1,pr:1,pos:[-1,1,-.55,.55,-.25,.25,-.8,.8][i]}}
+ setAll(o){for(const k in o)this.set(k,o[k]);this.sv.set(this.tg);}
  set(k,v){
-  const p=this.p,sr=this.sr,pm=p.mode;p[k]=v;
+  const p=this.p,sr=this.sr,pm=p.mode,pa=p.arp;p[k]=v;
   if(k==='cut')p.lcut=Math.log2(Math.max(v,1));
+  if(k==='hcut')p.lhcut=Math.log2(Math.max(v,1));
+  for(const q of (k==='cut'?['lcut']:k==='hcut'?['lhcut']:[k]))if(q in this.ix)this.tg[this.ix[q]]=p[q];
   if(k==='os'){this.setOS(v);return}
   if(k==='mode'&&pm!==undefined&&pm!==v)this.panic();
+  if(k==='arp'&&pa!==undefined&&pa!==v){this.arpStop();this.releaseAll()}
+  if(k==='arpl'&&!v&&this.held.length===0&&this.p.arp)this.arpStop();
   const c=(t,f)=>1-Math.exp(-f/(Math.max(t||0,1e-4)*sr));
   this.cfa=c(p.fa,1.4663);this.cfd=c(p.fd,3.5);this.cfr=c(p.fr,3.5);
   this.caa=c(p.aa,1.4663);this.cad=c(p.ad,3.5);this.car=c(p.ar,3.5);
@@ -100,7 +113,8 @@ class Engine{
  }
  setOS(n){
   n=n|0;if(n<1||n===this.os)return;this.os=n;const fo=this.sr,fO=fo*n;this.fO=fO;
-  this.cmax=Math.min(0.42*fO,40000);this.ea=1-Math.exp(-2*Math.PI*Math.min(38000,0.4*fO)/fO);this.tmp=new Float64Array(n);
+  this.cmax=Math.min(0.42*fO,40000);this.ea=1-Math.exp(-2*Math.PI*Math.min(38000,0.4*fO)/fO);
+  this.tl=new Float64Array(n);this.tr=new Float64Array(n);
   if(n===1)this.h=new Float64Array([1]);
   else{
    const fp=Math.min(20000,0.42*fo),fs=fo-fp,df=(fs-fp)/fO,L=Math.ceil(82/(2.285*2*Math.PI*df))|1,M=(L-1)/2,fc=0.5*fo/fO,beta=8.6;
@@ -108,10 +122,125 @@ class Engine{
    for(let i=0;i<L;i++){const m=i-M,x=2*Math.PI*fc*m,r=m/M;h[i]=2*fc*(m===0?1:Math.sin(x)/x)*I0(beta*Math.sqrt(Math.max(0,1-r*r)))/ib;sum+=h[i]}
    for(let i=0;i<L;i++)h[i]/=sum;this.h=h;
   }
-  this.buf=new Float64Array(this.h.length*2);this.bp=0;
+  this.bl=new Float64Array(this.h.length*2);this.br=new Float64Array(this.h.length*2);this.bp=0;
  }
- panic(){for(const v of this.V){v.act=false;v.gate=false;v.held=false;v.ae=0;v.ast=0;v.fst=0}this.stack=[]}
+ // ---------------- Effekte ----------------
+ initFx(){
+  const sr=this.sr,P=n=>1<<Math.ceil(Math.log2(n));
+  this.cz=P(sr*.05);this.cL=new Float64Array(this.cz);this.cR=new Float64Array(this.cz);this.cw=0;this.cph=0;this.cfbL=0;this.cfbR=0;this.clpL=0;this.clpR=0;
+  this.ap=new Float64Array(12);this.phfL=0;this.phfR=0;
+  this.dz=P(sr*1.7);this.dL=new Float64Array(this.dz);this.dR=new Float64Array(this.dz);this.dw=0;this.dt=sr*.35;this.dlpL=0;this.dlpR=0;this.dhpL=0;this.dhpR=0;this.dph=0;
+  const base=[29.7,37.1,41.1,43.7,53.3,59.9,67.7,73.1];
+  this.rz=P(sr*.18);this.rv=base.map(()=>new Float64Array(this.rz));this.rw=0;this.rlp=new Float64Array(8);this.rbase=base;
+  this.pz=P(sr*.13);this.pd=new Float64Array(this.pz);this.pw=0;
+  this.ad=[142,107,379,277].map(ms=>({b:new Float64Array(P(sr*ms/48000*1.2+4)),n:Math.round(sr*ms/48000),w:0}));
+  this.rph=0;this.ro=new Float64Array(8);this.rh=new Float64Array(8);this.oL=0;this.oR=0;this.ob=new Float64Array(2);
+ }
+ rd(b,mask,w,d){// Lesen mit kubischer Interpolation, d Samples Verzögerung
+  const i=Math.floor(d),f=d-i;const x0=b[(w-i+1)&mask],x1=b[(w-i)&mask],x2=b[(w-i-1)&mask],x3=b[(w-i-2)&mask];
+  const c1=.5*(x2-x0),c2=x0-2.5*x1+2*x2-.5*x3,c3=.5*(x3-x0)+1.5*(x1-x2);return((c3*f+c2)*f+c1)*f+x1}
+ fxA(L,R){
+  const p=this.p,sv=this.sv,sr=this.sr,t=p.fxa;this.oL=L;this.oR=R;if(!t)return;
+  const m=sv[22],rate=sv[27],dep=sv[23],cm=this.cz-1;
+  this.cph+=rate/sr;if(this.cph>=1)this.cph-=1;
+  const tri=x=>1-4*Math.abs((x-Math.floor(x))-.5);
+  let wl,wr;
+  if(t===1){// Chorus (BBD-artig)
+   const a=tri(this.cph),b=tri(this.cph+.5),base=.0072*sr,d=.0048*sr*dep;
+   this.cL[this.cw]=L;this.cR[this.cw]=R;
+   wl=this.rd(this.cL,cm,this.cw,base+d*a);wr=this.rd(this.cR,cm,this.cw,base+d*b);
+   const k=.35;this.clpL+=(wl-this.clpL)*k;this.clpR+=(wr-this.clpR)*k;wl=this.clpL;wr=this.clpR;this.cw=(this.cw+1)&cm;
+   this.oL=L*(1-m*.5)+wl*m;this.oR=R*(1-m*.5)+wr*m;return;
+  }
+  if(t===3){// Flanger
+   const a=tri(this.cph),b=tri(this.cph+.25),base=.0006*sr,d=.0055*sr;
+   this.cL[this.cw]=L+this.cfbL*.72*dep;this.cR[this.cw]=R+this.cfbR*.72*dep;
+   wl=this.rd(this.cL,cm,this.cw,base+d*(.5+.5*a));wr=this.rd(this.cR,cm,this.cw,base+d*(.5+.5*b));
+   this.cfbL=wl;this.cfbR=wr;this.cw=(this.cw+1)&cm;
+   this.oL=L*(1-m*.5)+wl*m*.7;this.oR=R*(1-m*.5)+wr*m*.7;return;
+  }
+  // Phaser: 6 Allpässe je Kanal
+  const ap=this.ap,sweep=(ph)=>{const f=180*Math.pow(2,(tri(ph)*.5+.5)*(2.2+3.2*dep));const g=Math.tan(Math.PI*Math.min(f,sr*.45)/sr);return(g-1)/(g+1)};
+  const ca=sweep(this.cph),cb=sweep(this.cph+.25);
+  let xl=L+this.phfL*.6*dep,xr=R+this.phfR*.6*dep;
+  for(let k=0;k<6;k++){const yl=ca*xl+ap[k];ap[k]=xl-ca*yl;xl=yl;const yr=cb*xr+ap[k+6];ap[k+6]=xr-cb*yr;xr=yr}
+  this.phfL=xl;this.phfR=xr;
+  this.oL=L*(1-m*.5)+xl*m*.8;this.oR=R*(1-m*.5)+xr*m*.8;
+ }
+ fxB(L,R){
+  const p=this.p,sv=this.sv,sr=this.sr,t=p.fxb;this.oL=L;this.oR=R;if(!t)return;
+  const m=sv[24],fb=sv[25];
+  if(t===1){// Stereo-Ping-Pong-Delay mit Bandbegrenzung im Rückweg
+   const dm=this.dz-1,want=Math.min(1.5,Math.max(.02,sv[26]))*sr;this.dt+=(want-this.dt)*.0004;
+   this.dph+=.35/sr;if(this.dph>=1)this.dph-=1;const wob=Math.sin(2*Math.PI*this.dph)*sr*.0004;
+   const yl=this.rd(this.dL,dm,this.dw,this.dt+wob),yr=this.rd(this.dR,dm,this.dw,this.dt-wob);
+   const lpk=.32;this.dlpL+=(yl-this.dlpL)*lpk;this.dlpR+=(yr-this.dlpR)*lpk;
+   this.dhpL+=(this.dlpL-this.dhpL)*.01;this.dhpR+=(this.dlpR-this.dhpR)*.01;
+   const g=fb*.92,inp=(L+R)*.5;
+   this.dL[this.dw]=Math.tanh(inp+(this.dlpR-this.dhpR)*g);this.dR[this.dw]=Math.tanh((this.dlpL-this.dhpL)*g);this.dw=(this.dw+1)&dm;
+   this.oL=L+yl*m;this.oR=R+yr*m;return;
+  }
+  // Raum / Halle: Vorverzögerung, Diffusion, 8-Kanal-FDN mit Dämpfung und leichter Modulation
+  const hall=t===3,pm=this.pz-1;
+  this.pd[this.pw]=(L+R)*.5;let x=this.pd[(this.pw-Math.floor(Math.min(.12,Math.max(0,sv[26]*.12))*sr))&pm];this.pw=(this.pw+1)&pm;
+  for(const a of this.ad){const bm=a.b.length-1,dd=a.b[(a.w-a.n)&bm],y=-.6*x+dd;a.b[a.w]=x+.6*y;a.w=(a.w+1)&bm;x=y}
+  const rm=this.rz-1,sc=hall?2.1:1,rt=hall?1.2+fb*fb*10:.3+fb*2.4,damp=hall?.32:.45;
+  this.rph+=.6/sr;if(this.rph>=1)this.rph-=1;const mo=Math.sin(2*Math.PI*this.rph)*sr*.0008;
+  const o=this.ro,h=this.rh;
+  for(let k=0;k<8;k++){const len=this.rbase[k]*sc*sr/1000+(k<2?(k?-mo:mo):0);const y=this.rd(this.rv[k],rm,this.rw,len);
+   const g=Math.pow(10,-3*len/(rt*sr));this.rlp[k]+=(y-this.rlp[k])*damp;o[k]=this.rlp[k]*g}
+  // Hadamard-Mischung
+  for(let k=0;k<8;k++)h[k]=o[k];for(let st=1;st<8;st<<=1)for(let i=0;i<8;i+=st<<1)for(let j=i;j<i+st;j++){const a=h[j],b=h[j+st];h[j]=a+b;h[j+st]=a-b}
+  for(let k=0;k<8;k++)this.rv[k][this.rw]=h[k]*.35355+x*(k&1?.5:-.5);
+  this.rw=(this.rw+1)&rm;
+  const wl=(o[0]+o[2]+o[4]+o[6])*.5,wr=(o[1]+o[3]+o[5]+o[7])*.5;
+  this.oL=L*(1-m*.4)+wl*m;this.oR=R*(1-m*.4)+wr*m;
+ }
+ // ---------------- Stimmen ----------------
+ panic(){for(const v of this.V){v.act=false;v.gate=false;v.held=false;v.ae=0;v.ast=0;v.fst=0}this.stack=[];this.held=[];this.arpStop()}
+ releaseAll(){for(const v of this.V)if(v.gate)this.rel(v);this.stack=[]}
  on(n,vel){
+  if(this.p.arp){
+   if(this.p.arpl&&this.latchHeld&&this.held.length===0){this.arpNotes=[];}
+   this.latchHeld=false;
+   if(!this.held.includes(n))this.held.push(n);
+   if(!this.arpNotes.includes(n))this.arpNotes.push(n);
+   this.arpVel=vel;if(this.arpIdx<0){this.arpCnt=0;this.arpIdx=0;this.arpDir=1;this.arpPos=-1}
+   return;
+  }
+  this.von(n,vel);
+ }
+ off(n){
+  if(this.p.arp){
+   this.held=this.held.filter(x=>x!==n);
+   if(this.p.arpl){if(this.held.length===0)this.latchHeld=true;return}
+   this.arpNotes=this.arpNotes.filter(x=>x!==n);if(!this.arpNotes.length)this.arpStop();return;
+  }
+  this.voff(n);
+ }
+ arpStop(){if(this.arpOn>=0){this.voff(this.arpOn);this.arpOn=-1}this.arpNotes=[];this.arpIdx=-1;this.latchHeld=false}
+ arpSeq(){
+  const p=this.p,base=p.arpm===4?this.arpNotes.slice():this.arpNotes.slice().sort((a,b)=>a-b),seq=[];
+  for(let o=0;o<(p.arpo||1);o++)for(const n of base)seq.push(n+12*o);
+  if(p.arpm===1)seq.reverse();
+  return seq;
+ }
+ arpTick(){// pro Ausgabesample
+  if(!this.p.arp||!this.arpNotes.length)return;
+  const p=this.p,tempo=this.hostTempo>0?this.hostTempo:p.tempo,spb=[1,2,3,4,6,8][p.arpr|0]||4,step=this.sr*60/(tempo*spb);
+  if(this.arpCnt<=0){
+   if(this.arpOn>=0){this.voff(this.arpOn);this.arpOn=-1}
+   const seq=this.arpSeq();let n;
+   if(p.arpm===3)n=seq[(Math.random()*seq.length)|0];
+   else if(p.arpm===2){if(seq.length<2)n=seq[0];else{let i=this.arpPos+this.arpDir;if(i>=seq.length){this.arpDir=-1;i=seq.length-2}if(i<0){this.arpDir=1;i=Math.min(1,seq.length-1)}this.arpPos=i;n=seq[i]}}
+   else{this.arpPos=(this.arpPos+1)%seq.length;n=seq[this.arpPos]}
+   if(n!==undefined&&n<128){this.von(n,this.arpVel);this.arpOn=n}
+   this.arpCnt+=step;this.arpGate=step*.5;
+  }
+  this.arpCnt--;
+  if(this.arpOn>=0&&this.arpCnt<step-this.arpGate&&this.arpGate>0){this.voff(this.arpOn);this.arpOn=-1}
+ }
+ von(n,vel){
   const V=this.V;
   if(this.p.mode===0){
    let v=null;for(const x of V)if(x.gate&&x.note===n){v=x;break}
@@ -120,27 +249,28 @@ class Engine{
   }else{const leg=this.stack.length>0;this.stack=this.stack.filter(x=>x!==n);this.stack.push(n);this.mono(n,vel,!leg)}
   this.last=n;
  }
+ voff(n){
+  if(this.p.mode===0){for(const v of this.V)if(v.gate&&v.note===n){if(this.sus)v.held=true;else this.rel(v)}return}
+  const top=this.stack[this.stack.length-1];this.stack=this.stack.filter(x=>x!==n);
+  if(this.stack.length){if(top===n){const m=this.stack[this.stack.length-1];this.mono(m,this.V[0].vel,false);this.last=m}}
+  else for(const v of this.V)if(v.gate){if(this.sus)v.held=true;else this.rel(v)}
+ }
  mono(n,vel,trig){const p=this.p,V=this.V;if(p.mode===1)this.start(V[0],n,vel,0,trig);else for(let i=0;i<V.length;i++)this.start(V[i],n,vel,(i/(V.length-1)-.5)*2*p.udet,trig)}
  start(v,n,vel,uo,trig){
   if(!this.p.gon)v.pitch=n;else if(!v.act)v.pitch=this.last;
   v.tgt=n;v.note=n;v.uo=uo;v.vel=vel;v.gate=true;v.held=false;v.act=true;v.age=++this.age;
   if(trig||v.ast===0||v.ast===3){v.fst=1;v.ast=1}
  }
- off(n){
-  if(this.p.mode===0){for(const v of this.V)if(v.gate&&v.note===n){if(this.sus)v.held=true;else this.rel(v)}return}
-  const top=this.stack[this.stack.length-1];this.stack=this.stack.filter(x=>x!==n);
-  if(this.stack.length){if(top===n){const m=this.stack[this.stack.length-1];this.mono(m,this.V[0].vel,false);this.last=m}}
-  else for(const v of this.V)if(v.gate){if(this.sus)v.held=true;else this.rel(v)}
- }
  rel(v){v.gate=false;v.held=false;v.fst=3;v.ast=3}
  msg(m){switch(m.t){case'p':this.set(m.k,m.v);break;case'all':this.setAll(m.p);break;case'on':this.on(m.n,m.v);break;case'off':this.off(m.n);break;
-  case'bend':this.bend=m.v;break;case'mod':this.mw=m.v;break;case'panic':this.panic();break;
+  case'bend':this.bend=m.v;break;case'mod':this.mw=m.v;break;case'panic':this.panic();break;case'tempo':this.hostTempo=m.v;break;
   case'sus':this.sus=m.v;if(!m.v)for(const v of this.V)if(v.held)this.rel(v);break}}
  lfo(L,rate,w){L.ph+=rate/this.sr;if(L.ph>=1){L.ph-=1;L.sh=Math.random()*2-1}const t=L.ph;
   const r=w===0?1-4*Math.abs(t-.5):w===1?(t<.5?1:-1):w===2?1-2*t:w===3?2*t-1:L.sh;L.o+=(r-L.o)*.08;return L.o}
  render(OL,OR,n){
-  const p=this.p,s=this.s,SK=this.SK,sa=this.sa,V=this.V,os=this.os,fO=this.fO,h=this.h,Lh=h.length,buf=this.buf,tmp=this.tmp,rnd=Math.random;
+  const p=this.p,sv=this.sv,tg=this.tg,NS=this.SK.length,sa=this.sa,V=this.V,os=this.os,fO=this.fO,h=this.h,Lh=h.length,bl=this.bl,br=this.br,tl=this.tl,tr=this.tr,rnd=Math.random;
   const T=x=>x<-3?-1:x>3?1:x*(27+x*x)/(27+9*x*x);
+  const P2=Engine.P2,e2=x=>{if(x<-60)x=-60;else if(x>60)x=60;const i=Math.floor(x),f=x-i;return(1+f*(.6951+f*(.2262+f*.0787)))*P2[i+64]};
   // tanh(x)/x, passend zu T: nichtlineare Leitwerte der Transistorstufen
   const G=x=>{const a=x*x;return a<9?(27+a)/(27+9*a):1/Math.sqrt(a)};
   const fr=x=>x-Math.floor(x);
@@ -152,14 +282,20 @@ class Engine{
    if(wq>0)y+=wq*((t<pw?1:-1)+(ns?0:blep(t,dt))-blep(fr(t+1-pw),dt)+1-2*pw);return y};
   const naive=(t,wt,ws,wq,pw)=>wt*(2*Math.abs(2*t-1)-1)+ws*(2*t-1)+wq*((t<pw?1:-1)+1-2*pw);
   const W=(w,o)=>{w=w<0?0:w>3?3:w;if(w<1){o[0]=1-w;o[1]=w;o[2]=0;o[3]=.5}else if(w<2){o[0]=0;o[1]=2-w;o[2]=w-1;o[3]=.5}else{o[0]=0;o[1]=0;o[2]=1;o[3]=.5-.42*(w-2)}};
-  const w1=this.w1,w2=this.w2,vg=p.mode===2?.14:p.mode===1?.55:.28,sync=p.sync,slope=p.slope,an=p.analog,dp=this.dp,dk=this.dk,cmax=this.cmax,ea=this.ea,PI=Math.PI;
+  const w1=this.w1,w2=this.w2,wv=[0,1,0,.5],vg=p.mode===2?.14:p.mode===1?.55:.28,sync=p.sync,slope=p.slope,an=p.analog,dp=this.dp,dk=this.dk,cmax=this.cmax,ea=this.ea,PI=Math.PI;
+  const fmax=Math.tan(PI*cmax/fO),hmax=Math.tan(PI*Math.min(.42*fO,30000)/fO);
   for(let i=0;i<n;i++){
-   for(let q=0;q<SK.length;q++){const k=SK[q];s[k]+=(p[k]-s[k])*sa}
+   this.arpTick();
+   for(let q=0;q<NS;q++)sv[q]+=(tg[q]-sv[q])*sa;
    const l1=this.lfo(this.L1,p.l1rate,p.l1wave),l2=this.lfo(this.L2,p.l2rate,p.l2wave),mw=this.mw;
    const lP=l1*p.l1pitch*p.l1pitch*12+l2*p.l2pitch*p.l2pitch*12*mw,lF=l1*p.l1filt*4+l2*p.l2filt*4*mw,lW=(l1*p.l1pwm+l2*p.l2pwm*mw)*1.5;
-   W(s.o1wave+lW,w1);W(s.o2wave+lW,w2);
-   const drv=s.drive*.5,post=1.15/Math.pow(drv,.3),mk=1+1.1*s.res*s.res;
-   tmp.fill(0);
+   W(sv[9]+lW,w2);
+   const drv=sv[2]*.5,post=1.15/Math.pow(drv,.3),mk=1+1.1*sv[1]*sv[1];
+   // Poly Mod: Quellen Filterhüllkurve und Oszillator 2 (bipolar), Ziele Freq A, Shape A, LPF, HPF
+   const pmF=sv[17],pmO=sv[18]*Math.abs(sv[18]),dFreq=p.pmfreq,dShape=p.pmshape,dL=p.pmlpf,dH=p.pmhpf;
+   const audioPM=Math.abs(pmO)>1e-4,sp=sv[20];
+   const hk=2-1.94*sv[15];
+   tl.fill(0);tr.fill(0);
    for(let vi=0;vi<V.length;vi++){const v=V[vi];if(!v.act)continue;const te=v.te;
     if(v.fst===1){v.fe+=(1.3-v.fe)*this.cfa*te;if(v.fe>=1){v.fe=1;v.fst=2}}else if(v.fst===2)v.fe+=(p.fs-v.fe)*this.cfd*te;else if(v.fst===3)v.fe-=v.fe*this.cfr*te;
     if(v.ast===1){v.ae+=(1.3-v.ae)*this.caa*te;if(v.ae>=1){v.ae=1;v.ast=2}}else if(v.ast===2)v.ae+=(p.as-v.ae)*this.cad*te;
@@ -168,49 +304,72 @@ class Engine{
     if(rnd()<dp){v.ta=rnd()*2-1;v.tb=rnd()*2-1;v.tc=rnd()*2-1}
     v.da+=(v.ta-v.da)*dk;v.db+=(v.tb-v.db)*dk;v.dc+=(v.tc-v.dc)*dk;
     v.ja+=(rnd()-.5)*.02-v.ja*.01;v.jb+=(rnd()-.5)*.02-v.jb*.01;
+    const vf=1-p.vel+p.vel*v.vel,pe=pmF*v.fe*vf;
     const nb=v.pitch+v.uo+this.bend*p.bendr+lP-69;
-    let dt1=440*Math.pow(2,(nb+(v.c1+v.da*.12+v.ja*.05)*an)/12+p.o1oct)/fO,dt2=440*Math.pow(2,(nb+s.o2freq+(v.c2+v.db*.12+v.jb*.05)*an)/12+p.o2oct)/fO;
-    if(dt1>.45)dt1=.45;if(dt2>.45)dt2=.45;const dts=dt1*.5;
-    const vf=1-p.vel+p.vel*v.vel;
-    const rc=s.res>.75?(s.res-.75)*.2:0;
-    let co=Math.pow(2,s.lcut+rc+s.kbd*(v.note-60)/12+s.feg*v.fe*vf+lF+(v.dc*.12+v.tcf)*an);
+    const fA=dFreq&&!sync,fB=dFreq&&sync;// bei Hard-Sync wirkt Freq auf den synchronisierten Oszillator
+    let dt1=440*Math.pow(2,(nb+(v.c1+v.da*.12+v.ja*.05)*an)/12+p.o1oct+(fA?pe*5:0))/fO;
+    const n2=(p.o2kt?v.pitch:60)+v.uo+this.bend*p.bendr+lP-69-(p.o2lo?96:0);
+    let dt2=440*Math.pow(2,(n2+sv[10]+(v.c2+v.db*.12+v.jb*.05)*an)/12+p.o2oct+(fB?pe*5:0))/fO;
+    if(dt1>.45)dt1=.45;if(dt2>.45)dt2=.45;
+    const sh1=sv[8]+lW+(dShape?pe*1.5:0);W(sh1,w1);
+    const rc=sv[1]>.75?(sv[1]-.75)*.2:0;
+    let co=Math.pow(2,sv[0]+rc+sv[13]*(v.note-60)/12+sv[12]*v.fe*vf+lF+(v.dc*.12+v.tcf)*an+(dL?pe*5:0));
     if(co<8)co=8;else if(co>cmax)co=cmax;
-    const f=Math.tan(PI*co/fO),f2=2*f,r=5.2*s.res*v.tr,amp=v.ae*vf*vg*mk,bias=v.bias*an;
-    const a1=w1[0],b1=w1[1],c1=w1[2],q1=w1[3],a2=w2[0],b2=w2[1],c2=w2[2],q2=w2[3];
+    let hc=Math.pow(2,sv[14]+p.hkbd*(v.note-60)/12+sv[16]*v.fe*vf+(dH?pe*5:0));
+    if(hc<8)hc=8;else if(hc>.42*fO)hc=.42*fO;
+    const f0b=Math.tan(PI*co/fO),hg0=Math.tan(PI*Math.min(hc,30000)/fO),r=5.2*sv[1]*v.tr,amp=v.ae*vf*vg*mk,bias=v.bias*an;
+    if(v.spc!==sp){v.spc=sp;v.pl=Math.cos((v.pos*sp+1)*PI/4)*1.41421;v.pr=Math.sin((v.pos*sp+1)*PI/4)*1.41421}const pl=v.pl,pr=v.pr;
+    const hpOn=hc>20.5||(dH&&audioPM);
+    let a1=w1[0],b1=w1[1],c1=w1[2],q1=w1[3];const a2=w2[0],b2=w2[1],c2=w2[2],q2=w2[3];
+    let f=f0b,hg=hg0,dt1j=dt1;
     for(let j=0;j<os;j++){
-     // Oszillator 1 (+ phasenstarrer Sub als Flipflop)
-     let t=v.p1+dt1,w=false,d=0;if(t>=1){t-=1;w=true;d=t/dt1}v.p1=t;
-     const o1=v.o1d;v.o1d=osc(t,dt1,a1,b1,c1,q1,false);
+     if(audioPM){// Oszillator 2 moduliert mit Audiorate (Vorsample)
+      const m=v.o2d*pmO;
+      if(fA){dt1j=dt1*e2(m*5);if(dt1j>.45)dt1j=.45}
+      if(dShape){W(sh1+m*1.5,wv);a1=wv[0];b1=wv[1];c1=wv[2];q1=wv[3]}
+      if(dL){f=f0b*e2(m*5);if(f>fmax)f=fmax}
+      if(dH){hg=hg0*e2(m*5);if(hg>hmax)hg=hmax}
+     }
+     let t=v.p1+dt1j,w=false,d=0;if(t>=1){t-=1;w=true;d=t/dt1j}v.p1=t;
+     const o1=v.o1d;v.o1d=osc(t,dt1j,a1,b1,c1,q1,false);
      let sbc=v.sq;
      if(w){const nq=-v.sq,hj=nq-v.sq;v.sq=nq;sbc=nq+.5*hj*(2*d-d*d-1);v.sd+=.5*hj*d*d}
      const sb=v.sd;v.sd=sbc;
-     // Oszillator 2 mit bandbegrenztem Hard-Sync
      let t2,o2c;
-     if(w&&sync){const pe=fr(v.p2+dt2*(1-d)),hj=naive(0,a2,b2,c2,q2)-naive(pe,a2,b2,c2,q2);t2=d*dt2;o2c=osc(t2,dt2,a2,b2,c2,q2,true)+.5*hj*(2*d-d*d-1);v.o2d+=.5*hj*d*d}
+     if(w&&sync){const pe2=fr(v.p2+dt2*(1-d)),hj=naive(0,a2,b2,c2,q2)-naive(pe2,a2,b2,c2,q2);t2=d*dt2;o2c=osc(t2,dt2,a2,b2,c2,q2,true)+.5*hj*(2*d-d*d-1);v.o2d+=.5*hj*d*d}
      else{t2=v.p2+dt2;if(t2>=1)t2-=1;o2c=osc(t2,dt2,a2,b2,c2,q2,false)}
      v.p2=t2;const o2=v.o2d;v.o2d=o2c;
-     // endliche Flankensteilheit der VCOs
      v.e1+=(o1-v.e1)*ea;v.e2+=(o2-v.e2)*ea;v.e3+=(sb-v.e3)*ea;
      const wn=rnd()*2-1;v.nl+=(wn-v.nl)*.35;
-     const x=(s.m1*v.e1+s.msub*v.e3+s.m2*v.e2+s.mnoise*v.nl*1.6+s.mfb*v.fb*1.8)*drv+bias+wn*3e-4;
-     // Transistor-Ladder, Zero-Delay-Feedback, nichtlinear (linearisierte Leitwerte je Sample)
+     let x=(sv[3]*v.e1+sv[4]*v.e3+sv[5]*v.e2+sv[6]*v.nl*1.6+sv[7]*v.fb*1.8)*drv+bias+wn*3e-4;
+     // 2-Pol-Hochpass (resonant, TPT-SVF mit weicher Begrenzung)
+     if(hpOn){const a=1/(1+hg*(hg+hk)),b=hg*a,c=hg*b,v3=x-v.h2,y1=a*v.h1+b*v3,y2=v.h2+b*v.h1+c*v3;
+      v.h1=2*y1-v.h1;v.h1=T(v.h1*.5)*2;v.h2=2*y2-v.h2;x=x-hk*y1-y2}
+     // Transistor-Ladder, Zero-Delay-Feedback, nichtlinear
      const s0=v.s0,s1=v.s1,s2=v.s2,s3=v.s3;
      const t0=G(x-r*s3),t1=G(s0),t2g=G(s1),t3=G(s2),t4=G(s3);
      const g0=1/(1+f*t1),g1=1/(1+f*t2g),g2=1/(1+f*t3),g3=1/(1+f*t4);
      const f3=f*t3*g3,ff2=f*t2g*g2*f3,f1=f*t1*g1*ff2,f0=f*t0*g0*f1;
      const y3=(g3*s3+f3*g2*s2+ff2*g1*s1+f1*g0*s0+f0*x)/(1+r*f0);
-     const xx=t0*(x-r*y3),y0=t1*g0*(s0+f*xx),y1=t2g*g1*(s1+f*y0),y2=t3*g2*(s2+f*y1);
+     const xx=t0*(x-r*y3),y0=t1*g0*(s0+f*xx),y1=t2g*g1*(s1+f*y0),y2=t3*g2*(s2+f*y1),f2=2*f;
      v.s0=s0+f2*(xx-y0);v.s1=s1+f2*(y0-y1);v.s2=s2+f2*(y1-y2);v.s3=s3+f2*(t4*y2-y3);
      const y=(slope===4?y3:slope===3?y2:slope===2?y1:y0)*post;
-     v.fb=y;tmp[j]+=y*amp;
+     v.fb=y;const ya=y*amp;tl[j]+=ya*pl;tr[j]+=ya*pr;
     }
    }
-   let y=0;
-   if(os===1)y=tmp[0];
-   else{let bp=this.bp;for(let j=0;j<os;j++){if(--bp<0)bp=Lh-1;buf[bp]=buf[bp+Lh]=tmp[j]}this.bp=bp;for(let q=0;q<Lh;q++)y+=h[q]*buf[bp+q]}
-   y+=(rnd()-.5)*an*4e-5;
-   let yd=y-this.dx+.9995*this.dy;if(Math.abs(yd)<1e-20)yd=0;this.dx=y;this.dy=yd;
-   let o=yd*s.vol*s.vol*1.8;const ao=o<0?-o:o;if(ao>.85)o=(o<0?-1:1)*(.85+.15*T((ao-.85)/.15));OL[i]=o;OR[i]=o;
+   // Stereo-Analogverzerrung im überabgetasteten Bereich
+   if(sv[19]>.002){const dd=1+sv[19]*sv[19]*24,b=.18*sv[19],tb=T(b),mx=Math.min(1,sv[19]*8),g=1.1/Math.pow(dd,.42);
+    for(let j=0;j<os;j++){const a=tl[j],c=tr[j];tl[j]=a+((T(a*dd+b)-tb)*g-a)*mx;tr[j]=c+((T(c*dd+b)-tb)*g-c)*mx}}
+   let yl=0,yr=0;
+   if(os===1){yl=tl[0];yr=tr[0]}
+   else{let bp=this.bp;for(let j=0;j<os;j++){if(--bp<0)bp=Lh-1;bl[bp]=bl[bp+Lh]=tl[j];br[bp]=br[bp+Lh]=tr[j]}this.bp=bp;for(let q=0;q<Lh;q++){yl+=h[q]*bl[bp+q];yr+=h[q]*br[bp+q]}}
+   this.fxA(yl,yr);this.fxB(this.oL,this.oR);yl=this.oL;yr=this.oR;
+   const hiss=an*4e-5;yl+=(rnd()-.5)*hiss;yr+=(rnd()-.5)*hiss;
+   const gain=sv[11]*sv[11]*1.8*Math.pow(10,sv[21]/20);
+   const out=this.ob;out[0]=yl;out[1]=yr;
+   for(let c=0;c<2;c++){let yd=out[c]-this.dx[c]+.9995*this.dy[c];if(Math.abs(yd)<1e-20)yd=0;this.dx[c]=out[c];this.dy[c]=yd;
+    let o=yd*gain;const ao=o<0?-o:o;if(ao>.85)o=(o<0?-1:1)*(.85+.15*T((ao-.85)/.15));out[c]=o}
+   OL[i]=out[0];OR[i]=out[1];
   }
  }
 }
@@ -219,50 +378,26 @@ const WRAP=`
 class KP extends AudioWorkletProcessor{constructor(o){super();this.e=new Engine(sampleRate,o.processorOptions.p);this.port.onmessage=m=>this.e.msg(m.data)}
 process(i,o){const c=o[0];if(c&&c[0])this.e.render(c[0],c[1]||c[0],c[0].length);return true}}
 registerProcessor('kaskade',KP);`;
-const L={"W": 1240, "H": 820, "KS": {"L": 104, "M": 50, "S": 38, "X": 34}, "LED_DY": 13, "PB": [48, 30], "lcd": [62, 88, 226, 140], "keys": [195, 614, 985, 178], "LOW_NOTE": 41, "NUM_KEYS": 37, "WHITES": 22, "knobs": [{"id": "udet", "x": 100, "y": 528, "s": "S"}, {"id": "analog", "x": 175, "y": 528, "s": "S"}, {"id": "vel", "x": 250, "y": 528, "s": "S"}, {"id": "l1rate", "x": 420, "y": 145, "s": "M"}, {"id": "l1pitch", "x": 505, "y": 145, "s": "S"}, {"id": "l1filt", "x": 420, "y": 262, "s": "S"}, {"id": "l1pwm", "x": 505, "y": 262, "s": "S"}, {"id": "l2rate", "x": 420, "y": 397, "s": "M"}, {"id": "l2pitch", "x": 505, "y": 397, "s": "S"}, {"id": "l2filt", "x": 420, "y": 514, "s": "S"}, {"id": "l2pwm", "x": 505, "y": 514, "s": "S"}, {"id": "o1wave", "x": 730, "y": 138, "s": "M"}, {"id": "o2freq", "x": 690, "y": 252, "s": "M"}, {"id": "o2wave", "x": 765, "y": 252, "s": "M"}, {"id": "glide", "x": 745, "y": 404, "s": "S"}, {"id": "m1", "x": 860, "y": 124, "s": "X"}, {"id": "msub", "x": 860, "y": 190, "s": "X"}, {"id": "m2", "x": 860, "y": 256, "s": "X"}, {"id": "mnoise", "x": 860, "y": 322, "s": "X"}, {"id": "mfb", "x": 860, "y": 388, "s": "X"}, {"id": "cut", "x": 1050, "y": 168, "s": "L"}, {"id": "res", "x": 960, "y": 300, "s": "M"}, {"id": "drive", "x": 1035, "y": 300, "s": "M"}, {"id": "kbd", "x": 985, "y": 392, "s": "S"}, {"id": "feg", "x": 1085, "y": 392, "s": "S"}, {"id": "fa", "x": 610, "y": 500, "s": "S"}, {"id": "fd", "x": 670, "y": 500, "s": "S"}, {"id": "fs", "x": 730, "y": 500, "s": "S"}, {"id": "fr", "x": 790, "y": 500, "s": "S"}, {"id": "aa", "x": 870, "y": 500, "s": "S"}, {"id": "ad", "x": 930, "y": 500, "s": "S"}, {"id": "as", "x": 990, "y": 500, "s": "S"}, {"id": "ar", "x": 1050, "y": 500, "s": "S"}, {"id": "vol", "x": 1137, "y": 497, "s": "M"}], "sels": [{"id": "mode", "x": 76, "y": 455, "n": 3}, {"id": "os", "x": 150, "y": 455, "n": 3}, {"id": "bendr", "x": 222, "y": 455, "n": 3}, {"id": "l1wave", "x": 328, "y": 190, "n": 5}, {"id": "l2wave", "x": 328, "y": 442, "n": 5}, {"id": "o1oct", "x": 597, "y": 140, "n": 4}, {"id": "o2oct", "x": 597, "y": 255, "n": 4}, {"id": "slope", "x": 1095, "y": 300, "n": 4}], "togs": [{"id": "sync", "x": 690, "y": 330}, {"id": "gon", "x": 600, "y": 404}], "sections": [[60, 242, 230, 160, "Presets"], [60, 414, 230, 159, "Voice"], [305, 88, 255, 240, "Mod 1 \u00b7 LFO"], [305, 340, 255, 233, "Mod 2 \u00b7 Wheel"], [575, 88, 225, 105, "Oscillator 1"], [575, 203, 225, 157, "Oscillator 2"], [575, 370, 225, 68, "Glide"], [815, 88, 90, 350, "Mixer"], [920, 88, 260, 350, "Filter"], [575, 450, 250, 123, "Filter EG"], [835, 450, 250, 123, "Amp EG"], [1095, 450, 85, 123, "Output"]], "presets": [[89, 276], [146, 276], [203, 276], [260, 276], [89, 314], [146, 314], [203, 314], [260, 314], [89, 352], [146, 352], [203, 352], [260, 352]], "buttons": {"store": [117, 384, 106, 24], "fact": [232, 384, 106, 24], "oup": [162, 655, 38, 30], "odn": [162, 742, 38, 30], "panic": [1065, 44, 74, 30], "pow": [1148, 44, 78, 30]}, "wheels": {"wb": [62, 622, 32, 152], "wm": [104, 622, 32, 152]}};
+const L={"W": 1760, "H": 820, "KS": {"L": 104, "M": 50, "S": 38, "X": 34}, "LED_DY": 13, "PB": [38, 28], "lcd": [62, 88, 226, 140], "keys": [195, 614, 1505, 178], "LOW_NOTE": 36, "NUM_KEYS": 49, "WHITES": 29, "knobs": [{"id": "udet", "x": 100, "y": 528, "s": "S"}, {"id": "analog", "x": 175, "y": 528, "s": "S"}, {"id": "vel", "x": 250, "y": 528, "s": "S"}, {"id": "l1rate", "x": 420, "y": 145, "s": "M"}, {"id": "l1pitch", "x": 505, "y": 145, "s": "S"}, {"id": "l1filt", "x": 420, "y": 262, "s": "S"}, {"id": "l1pwm", "x": 505, "y": 262, "s": "S"}, {"id": "l2rate", "x": 420, "y": 397, "s": "M"}, {"id": "l2pitch", "x": 505, "y": 397, "s": "S"}, {"id": "l2filt", "x": 420, "y": 514, "s": "S"}, {"id": "l2pwm", "x": 505, "y": 514, "s": "S"}, {"id": "o1wave", "x": 730, "y": 138, "s": "M"}, {"id": "o2freq", "x": 690, "y": 252, "s": "M"}, {"id": "o2wave", "x": 765, "y": 252, "s": "M"}, {"id": "m1", "x": 860, "y": 124, "s": "X"}, {"id": "msub", "x": 860, "y": 190, "s": "X"}, {"id": "m2", "x": 860, "y": 256, "s": "X"}, {"id": "mnoise", "x": 860, "y": 322, "s": "X"}, {"id": "mfb", "x": 860, "y": 388, "s": "X"}, {"id": "cut", "x": 1050, "y": 168, "s": "L"}, {"id": "res", "x": 960, "y": 300, "s": "M"}, {"id": "drive", "x": 1035, "y": 300, "s": "M"}, {"id": "kbd", "x": 985, "y": 392, "s": "S"}, {"id": "feg", "x": 1085, "y": 392, "s": "S"}, {"id": "fa", "x": 610, "y": 500, "s": "S"}, {"id": "fd", "x": 670, "y": 500, "s": "S"}, {"id": "fs", "x": 730, "y": 500, "s": "S"}, {"id": "fr", "x": 790, "y": 500, "s": "S"}, {"id": "aa", "x": 870, "y": 500, "s": "S"}, {"id": "ad", "x": 930, "y": 500, "s": "S"}, {"id": "as", "x": 990, "y": 500, "s": "S"}, {"id": "ar", "x": 1050, "y": 500, "s": "S"}, {"id": "vol", "x": 1137, "y": 497, "s": "M"}, {"id": "pmfe", "x": 1240, "y": 132, "s": "S"}, {"id": "pmo2", "x": 1240, "y": 214, "s": "S"}, {"id": "hcut", "x": 1500, "y": 145, "s": "M"}, {"id": "hres", "x": 1580, "y": 145, "s": "S"}, {"id": "henv", "x": 1655, "y": 145, "s": "S"}, {"id": "fxam", "x": 1310, "y": 330, "s": "S"}, {"id": "fxar", "x": 1365, "y": 330, "s": "S"}, {"id": "fxad", "x": 1420, "y": 330, "s": "S"}, {"id": "fxbm", "x": 1565, "y": 330, "s": "S"}, {"id": "fxbt", "x": 1620, "y": 330, "s": "S"}, {"id": "fxbf", "x": 1675, "y": 330, "s": "S"}, {"id": "dist", "x": 1310, "y": 404, "s": "S"}, {"id": "spread", "x": 1420, "y": 404, "s": "S"}, {"id": "tempo", "x": 1555, "y": 510, "s": "S"}, {"id": "glide", "x": 1680, "y": 535, "s": "S"}], "sels": [{"id": "mode", "x": 76, "y": 455, "n": 3}, {"id": "os", "x": 150, "y": 455, "n": 3}, {"id": "bendr", "x": 222, "y": 455, "n": 3}, {"id": "l1wave", "x": 328, "y": 190, "n": 5}, {"id": "l2wave", "x": 328, "y": 442, "n": 5}, {"id": "o1oct", "x": 597, "y": 140, "n": 4}, {"id": "o2oct", "x": 597, "y": 255, "n": 4}, {"id": "slope", "x": 1095, "y": 300, "n": 4}, {"id": "hkbd", "x": 1490, "y": 228, "n": 3}, {"id": "fxa", "x": 1215, "y": 335, "n": 4}, {"id": "fxb", "x": 1470, "y": 335, "n": 4}, {"id": "arpm", "x": 1300, "y": 515, "n": 5}, {"id": "arpo", "x": 1390, "y": 515, "n": 4}, {"id": "arpr", "x": 1460, "y": 509, "n": 6}], "togs": [{"id": "sync", "x": 598, "y": 388}, {"id": "o2lo", "x": 598, "y": 421}, {"id": "o2kt", "x": 700, "y": 388}, {"id": "pmfreq", "x": 1320, "y": 125}, {"id": "pmshape", "x": 1320, "y": 160}, {"id": "pmlpf", "x": 1320, "y": 195}, {"id": "pmhpf", "x": 1320, "y": 230}, {"id": "arp", "x": 1218, "y": 492}, {"id": "arpl", "x": 1218, "y": 535}, {"id": "gon", "x": 1625, "y": 492}], "sections": [[60, 242, 230, 160, "Presets"], [60, 414, 230, 159, "Voice"], [305, 88, 255, 240, "Mod 1 \u00b7 LFO"], [305, 340, 255, 233, "Mod 2 \u00b7 Wheel"], [575, 88, 225, 105, "Oscillator 1"], [575, 203, 225, 235, "Oscillator 2"], [815, 88, 90, 350, "Mixer"], [920, 88, 260, 350, "Ladder LPF"], [575, 450, 250, 123, "Filter EG"], [835, 450, 250, 123, "Amp EG"], [1095, 450, 85, 123, "Output"], [1195, 88, 250, 180, "Poly Mod"], [1455, 88, 260, 180, "High-Pass"], [1195, 280, 520, 172, "Effects"], [1195, 464, 400, 109, "Arpeggiator"], [1605, 464, 110, 109, "Glide"]], "presets": [[84.0, 274], [129.5, 274], [175.0, 274], [220.5, 274], [266.0, 274], [84.0, 310], [129.5, 310], [175.0, 310], [220.5, 310], [266.0, 310]], "buttons": {"bdn": [117, 348, 100, 24], "bup": [233, 348, 100, 24], "store": [117, 382, 100, 24], "fact": [233, 382, 100, 24], "oup": [162, 655, 38, 30], "odn": [162, 742, 38, 30], "panic": [1590, 44, 74, 30], "pow": [1672, 44, 78, 30]}, "wheels": {"wb": [62, 622, 32, 152], "wm": [104, 622, 32, 152]}};
 
-/* ===================== PARAMETER ===================== */
+/* ===================== PARAMETER (aus tools/library.py) ===================== */
+const PDEF=[{"id": "l1wave", "name": "Wave", "sec": "Mod 1 · LFO", "kind": "choice", "min": 0, "max": 4, "d": 0, "log": false, "fmt": "", "opts": ["Tri", "Square", "Saw", "Ramp", "S&H"], "vals": [0, 1, 2, 3, 4]}, {"id": "l1rate", "name": "Rate", "sec": "Mod 1 · LFO", "kind": "knob", "min": 0.05, "max": 80, "d": 5, "log": true, "fmt": "hz", "opts": [], "vals": []}, {"id": "l1pitch", "name": "Pitch", "sec": "Mod 1 · LFO", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "l1filt", "name": "Filter", "sec": "Mod 1 · LFO", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "l1pwm", "name": "Wave", "sec": "Mod 1 · LFO", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "l2wave", "name": "Wave", "sec": "Mod 2 · Wheel", "kind": "choice", "min": 0, "max": 4, "d": 0, "log": false, "fmt": "", "opts": ["Tri", "Square", "Saw", "Ramp", "S&H"], "vals": [0, 1, 2, 3, 4]}, {"id": "l2rate", "name": "Rate", "sec": "Mod 2 · Wheel", "kind": "knob", "min": 0.05, "max": 80, "d": 5.5, "log": true, "fmt": "hz", "opts": [], "vals": []}, {"id": "l2pitch", "name": "Pitch", "sec": "Mod 2 · Wheel", "kind": "knob", "min": 0, "max": 1, "d": 0.22, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "l2filt", "name": "Filter", "sec": "Mod 2 · Wheel", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "l2pwm", "name": "Wave", "sec": "Mod 2 · Wheel", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "gon", "name": "Glide on", "sec": "Glide", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "glide", "name": "Time", "sec": "Glide", "kind": "knob", "min": 0.005, "max": 3, "d": 0.1, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "o1oct", "name": "Octave", "sec": "Oscillator 1", "kind": "choice", "min": -1, "max": 2, "d": 0, "log": false, "fmt": "", "opts": ["16'", "8'", "4'", "2'"], "vals": [-1, 0, 1, 2]}, {"id": "o1wave", "name": "Wave", "sec": "Oscillator 1", "kind": "knob", "min": 0, "max": 3, "d": 1, "log": false, "fmt": "wave", "opts": [], "vals": []}, {"id": "o2oct", "name": "Octave", "sec": "Oscillator 2", "kind": "choice", "min": -1, "max": 2, "d": 0, "log": false, "fmt": "", "opts": ["16'", "8'", "4'", "2'"], "vals": [-1, 0, 1, 2]}, {"id": "o2freq", "name": "Frequency", "sec": "Oscillator 2", "kind": "knob", "min": -7, "max": 7, "d": 0.07, "log": false, "fmt": "semi", "opts": [], "vals": []}, {"id": "o2wave", "name": "Wave", "sec": "Oscillator 2", "kind": "knob", "min": 0, "max": 3, "d": 1, "log": false, "fmt": "wave", "opts": [], "vals": []}, {"id": "sync", "name": "Hard sync", "sec": "Oscillator 2", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "m1", "name": "Osc 1", "sec": "Mixer", "kind": "knob", "min": 0, "max": 1, "d": 1, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "msub", "name": "Sub osc", "sec": "Mixer", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "m2", "name": "Osc 2", "sec": "Mixer", "kind": "knob", "min": 0, "max": 1, "d": 0.8, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "mnoise", "name": "Noise", "sec": "Mixer", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "mfb", "name": "Feedback", "sec": "Mixer", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "cut", "name": "Cutoff", "sec": "Ladder LPF", "kind": "knob", "min": 20, "max": 20000, "d": 1200, "log": true, "fmt": "hz", "opts": [], "vals": []}, {"id": "res", "name": "Resonance", "sec": "Ladder LPF", "kind": "knob", "min": 0, "max": 1, "d": 0.2, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "drive", "name": "Multidrive", "sec": "Ladder LPF", "kind": "knob", "min": 1, "max": 12, "d": 1.5, "log": true, "fmt": "drive", "opts": [], "vals": []}, {"id": "slope", "name": "Slope", "sec": "Ladder LPF", "kind": "choice", "min": 1, "max": 4, "d": 4, "log": false, "fmt": "", "opts": ["6 dB", "12 dB", "18 dB", "24 dB"], "vals": [1, 2, 3, 4]}, {"id": "kbd", "name": "KB amount", "sec": "Ladder LPF", "kind": "knob", "min": 0, "max": 2, "d": 0.5, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "feg", "name": "EG amount", "sec": "Ladder LPF", "kind": "knob", "min": -6, "max": 6, "d": 2, "log": false, "fmt": "oct", "opts": [], "vals": []}, {"id": "fa", "name": "Attack", "sec": "Filter EG", "kind": "knob", "min": 0.001, "max": 10, "d": 0.005, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "fd", "name": "Decay", "sec": "Filter EG", "kind": "knob", "min": 0.001, "max": 10, "d": 0.4, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "fs", "name": "Sustain", "sec": "Filter EG", "kind": "knob", "min": 0, "max": 1, "d": 0.3, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "fr", "name": "Release", "sec": "Filter EG", "kind": "knob", "min": 0.001, "max": 10, "d": 0.3, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "aa", "name": "Attack", "sec": "Amp EG", "kind": "knob", "min": 0.001, "max": 10, "d": 0.003, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "ad", "name": "Decay", "sec": "Amp EG", "kind": "knob", "min": 0.001, "max": 10, "d": 0.4, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "as", "name": "Sustain", "sec": "Amp EG", "kind": "knob", "min": 0, "max": 1, "d": 0.8, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "ar", "name": "Release", "sec": "Amp EG", "kind": "knob", "min": 0.001, "max": 10, "d": 0.3, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "mode", "name": "Voices", "sec": "Voice", "kind": "choice", "min": 0, "max": 2, "d": 0, "log": false, "fmt": "", "opts": ["Poly 8", "Mono", "Unison"], "vals": [0, 1, 2]}, {"id": "os", "name": "Quality", "sec": "Voice", "kind": "choice", "min": 2, "max": 8, "d": 4, "log": false, "fmt": "", "opts": ["2× OS", "4× OS", "8× OS"], "vals": [2, 4, 8]}, {"id": "bendr", "name": "Bend", "sec": "Voice", "kind": "choice", "min": 2, "max": 12, "d": 2, "log": false, "fmt": "", "opts": ["±2", "±7", "±12"], "vals": [2, 7, 12]}, {"id": "udet", "name": "Uni detune", "sec": "Voice", "kind": "knob", "min": 0, "max": 0.6, "d": 0.15, "log": false, "fmt": "cents", "opts": [], "vals": []}, {"id": "analog", "name": "Slop", "sec": "Voice", "kind": "knob", "min": 0, "max": 1, "d": 0.4, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "vel", "name": "Velocity", "sec": "Voice", "kind": "knob", "min": 0, "max": 1, "d": 0.5, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "vol", "name": "Volume", "sec": "Output", "kind": "knob", "min": 0, "max": 1, "d": 0.7, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "pmfe", "name": "Filter EG", "sec": "Poly Mod", "kind": "knob", "min": -1, "max": 1, "d": 0, "log": false, "fmt": "bip", "opts": [], "vals": []}, {"id": "pmo2", "name": "Osc 2", "sec": "Poly Mod", "kind": "knob", "min": -1, "max": 1, "d": 0, "log": false, "fmt": "bip", "opts": [], "vals": []}, {"id": "pmfreq", "name": "Freq A", "sec": "Poly Mod", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "pmshape", "name": "Shape A", "sec": "Poly Mod", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "pmlpf", "name": "Ladder", "sec": "Poly Mod", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "pmhpf", "name": "High-pass", "sec": "Poly Mod", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "hcut", "name": "Cutoff", "sec": "High-Pass", "kind": "knob", "min": 20, "max": 20000, "d": 20, "log": true, "fmt": "hz", "opts": [], "vals": []}, {"id": "hres", "name": "Resonance", "sec": "High-Pass", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "henv", "name": "EG amount", "sec": "High-Pass", "kind": "knob", "min": -6, "max": 6, "d": 0, "log": false, "fmt": "oct", "opts": [], "vals": []}, {"id": "hkbd", "name": "KB track", "sec": "High-Pass", "kind": "choice", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": ["Off", "Half", "Full"], "vals": [0, 0.5, 1]}, {"id": "o2lo", "name": "Low freq", "sec": "Oscillator 2", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "o2kt", "name": "Key track", "sec": "Oscillator 2", "kind": "toggle", "min": 0, "max": 1, "d": 1, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "dist", "name": "Distortion", "sec": "Effects", "kind": "knob", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "spread", "name": "Pan spread", "sec": "Effects", "kind": "knob", "min": 0, "max": 1, "d": 0.5, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "fxa", "name": "FX A", "sec": "Effects", "kind": "choice", "min": 0, "max": 3, "d": 0, "log": false, "fmt": "", "opts": ["Off", "Chorus", "Phaser", "Flanger"], "vals": [0, 1, 2, 3]}, {"id": "fxam", "name": "Mix", "sec": "Effects", "kind": "knob", "min": 0, "max": 1, "d": 0.4, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "fxar", "name": "Rate", "sec": "Effects", "kind": "knob", "min": 0.05, "max": 10, "d": 0.6, "log": true, "fmt": "hz", "opts": [], "vals": []}, {"id": "fxad", "name": "Depth", "sec": "Effects", "kind": "knob", "min": 0, "max": 1, "d": 0.5, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "fxb", "name": "FX B", "sec": "Effects", "kind": "choice", "min": 0, "max": 3, "d": 0, "log": false, "fmt": "", "opts": ["Off", "Delay", "Room", "Hall"], "vals": [0, 1, 2, 3]}, {"id": "fxbm", "name": "Mix", "sec": "Effects", "kind": "knob", "min": 0, "max": 1, "d": 0.25, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "fxbt", "name": "Time", "sec": "Effects", "kind": "knob", "min": 0.02, "max": 1.5, "d": 0.35, "log": true, "fmt": "sec", "opts": [], "vals": []}, {"id": "fxbf", "name": "Feedback", "sec": "Effects", "kind": "knob", "min": 0, "max": 1, "d": 0.45, "log": false, "fmt": "pct", "opts": [], "vals": []}, {"id": "arp", "name": "Arp on", "sec": "Arpeggiator", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "arpl", "name": "Latch", "sec": "Arpeggiator", "kind": "toggle", "min": 0, "max": 1, "d": 0, "log": false, "fmt": "", "opts": [], "vals": []}, {"id": "arpm", "name": "Mode", "sec": "Arpeggiator", "kind": "choice", "min": 0, "max": 4, "d": 0, "log": false, "fmt": "", "opts": ["Up", "Down", "Up/Dn", "Random", "Played"], "vals": [0, 1, 2, 3, 4]}, {"id": "arpo", "name": "Octaves", "sec": "Arpeggiator", "kind": "choice", "min": 1, "max": 4, "d": 1, "log": false, "fmt": "", "opts": ["1", "2", "3", "4"], "vals": [1, 2, 3, 4]}, {"id": "arpr", "name": "Rate", "sec": "Arpeggiator", "kind": "choice", "min": 0, "max": 5, "d": 3, "log": false, "fmt": "", "opts": ["1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"], "vals": [0, 1, 2, 3, 4, 5]}, {"id": "tempo", "name": "Tempo", "sec": "Arpeggiator", "kind": "knob", "min": 40, "max": 240, "d": 120, "log": false, "fmt": "bpm", "opts": [], "vals": []}, {"id": "plev", "name": "Patch level", "sec": "Output", "kind": "knob", "min": -24, "max": 18, "d": 0, "log": false, "fmt": "db", "opts": [], "vals": []}];
+const LIB=[{"name": "Bass", "presets": [{"name": "Ladder Bass", "v": {"o2wave": 2, "o2oct": -1, "msub": 0.5, "m2": 0.6, "cut": 260, "res": 0.35, "drive": 3, "feg": 3.2, "fa": 0.002, "fd": 0.32, "fs": 0.15, "fr": 0.2, "aa": 0.002, "ad": 0.5, "as": 0.9, "ar": 0.12, "mode": 1, "gon": 1, "glide": 0.03, "kbd": 0.6, "plev": -4}}, {"name": "Sub Thump", "v": {"o1wave": 0, "msub": 1, "m1": 0.7, "m2": 0, "cut": 180, "res": 0.1, "feg": 2.5, "fd": 0.18, "fs": 0, "ad": 0.6, "as": 0.7, "ar": 0.1, "drive": 2, "mode": 1, "kbd": 0.5, "plev": -2.9}}, {"name": "Acid Squelch", "v": {"o1wave": 1, "m2": 0, "cut": 220, "res": 0.78, "feg": 4.5, "fd": 0.22, "fs": 0.05, "drive": 4, "mode": 1, "gon": 1, "glide": 0.06, "vel": 0.7, "ad": 0.4, "as": 0.8, "ar": 0.08, "plev": 0}}, {"name": "Prophet Bass", "v": {"fxa": 1, "fxam": 0.2, "fxar": 0.6, "fxad": 0.5, "o2wave": 2, "o2freq": 0.06, "cut": 400, "res": 0.2, "feg": 3, "fd": 0.35, "fs": 0.2, "hcut": 60, "hres": 0.2, "ad": 0.6, "as": 0.85, "ar": 0.15, "plev": 7.8}}, {"name": "Growl FM", "v": {"pmo2": 0.35, "pmfreq": 1, "o2wave": 0, "o2oct": -1, "m2": 0.2, "cut": 600, "res": 0.3, "feg": 2, "fd": 0.3, "fs": 0.3, "dist": 0.25, "mode": 1, "plev": -1}}, {"name": "Feedback Rumble", "v": {"mfb": 0.7, "drive": 7, "cut": 350, "res": 0.4, "msub": 0.6, "feg": 2, "fd": 0.4, "fs": 0.3, "mode": 1, "plev": -4.7}}, {"name": "Reese", "v": {"mode": 2, "udet": 0.18, "o2freq": 0.1, "cut": 500, "res": 0.15, "feg": 1, "fs": 0.6, "l1filt": 0.1, "l1rate": 0.25, "dist": 0.2, "spread": 0.9, "plev": -0.5}}, {"name": "Pluck Bass", "v": {"o1wave": 2.2, "cut": 300, "res": 0.45, "feg": 4, "fd": 0.15, "fs": 0, "ad": 0.35, "as": 0, "ar": 0.2, "kbd": 1, "plev": 9.5}}, {"name": "Sync Bass", "v": {"sync": 1, "o2freq": 3, "m1": 0, "m2": 1, "pmfe": 0.5, "pmfreq": 1, "fd": 0.4, "fs": 0.1, "cut": 2000, "res": 0.1, "feg": 1, "mode": 1, "plev": 1.3}}, {"name": "Pedal Low", "v": {"o1oct": -1, "o2oct": -1, "o2freq": -0.12, "cut": 450, "res": 0.25, "feg": 1.5, "fa": 0.02, "fd": 1, "fs": 0.5, "aa": 0.01, "ar": 0.8, "kbd": 0.3, "plev": 5.5}}]}, {"name": "Lead", "presets": [{"name": "Kaskade Lead", "v": {"fxb": 1, "fxbm": 0.18, "fxbt": 0.38, "fxbf": 0.35, "o2wave": 2, "o2freq": 0.08, "cut": 1800, "res": 0.3, "drive": 3, "feg": 1.5, "fd": 0.6, "fs": 0.5, "mode": 1, "gon": 1, "glide": 0.08, "l2pitch": 0.25, "plev": -4.3}}, {"name": "Sync Scream", "v": {"fxb": 1, "fxbm": 0.2, "fxbt": 0.375, "fxbf": 0.4, "sync": 1, "o2oct": 1, "o2freq": 4, "m1": 0, "m2": 1, "pmfe": 0.55, "pmfreq": 1, "fd": 0.7, "fs": 0.3, "cut": 4000, "res": 0.2, "mode": 1, "dist": 0.3, "plev": -3.1}}, {"name": "Fat Unison", "v": {"fxa": 1, "fxam": 0.3, "fxar": 0.6, "fxad": 0.5, "mode": 2, "udet": 0.25, "cut": 2500, "res": 0.25, "feg": 1, "gon": 1, "glide": 0.05, "spread": 1, "plev": 4.2}}, {"name": "Square Solo", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 2.6, "m2": 0, "l1pwm": 0.25, "l1rate": 4, "cut": 2600, "res": 0.1, "mode": 1, "gon": 1, "glide": 0.1, "l2pitch": 0.3, "plev": -0.7}}, {"name": "Fifth Glide", "v": {"o2freq": 7, "m2": 0.5, "cut": 1500, "res": 0.35, "feg": 1.2, "fd": 1, "fs": 0.6, "gon": 1, "glide": 0.15, "mode": 1, "l2pitch": 0.3, "plev": 3.3}}, {"name": "Whistle", "v": {"fxb": 3, "fxbm": 0.25, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 0, "m2": 0, "res": 0.1, "cut": 3000, "l1pitch": 0.15, "l1rate": 5.5, "aa": 0.05, "mode": 1, "gon": 1, "glide": 0.12, "plev": 1.1}}, {"name": "Acid Lead", "v": {"fxb": 1, "fxbm": 0.25, "fxbt": 0.28, "fxbf": 0.5, "res": 0.82, "cut": 700, "feg": 3, "fd": 0.3, "fs": 0.2, "drive": 5, "mode": 1, "gon": 1, "glide": 0.04, "plev": -3.3}}, {"name": "Cross Mod Lead", "v": {"pmo2": 0.3, "pmfreq": 1, "o2freq": -5, "cut": 2200, "res": 0.2, "mode": 1, "dist": 0.2, "plev": -2.8}}, {"name": "Feedback Lead", "v": {"fxb": 1, "fxbm": 0.2, "fxbt": 0.375, "fxbf": 0.4, "mfb": 0.55, "drive": 5, "cut": 2000, "res": 0.35, "mode": 1, "gon": 1, "glide": 0.06, "plev": -5.2}}, {"name": "Dist Lead", "v": {"fxb": 1, "fxbm": 0.2, "fxbt": 0.375, "fxbf": 0.4, "fxa": 3, "fxam": 0.2, "fxar": 0.15, "fxad": 0.6, "dist": 0.6, "o2wave": 2, "cut": 3000, "res": 0.2, "mode": 1, "plev": -6}}]}, {"name": "Pad", "presets": [{"name": "Warm Pad", "v": {"fxa": 1, "fxam": 0.3, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 1.55, "o2wave": 1.15, "o2freq": 0.13, "cut": 820, "res": 0.18, "feg": 1.3, "fa": 1.3, "fd": 2.2, "fs": 0.6, "fr": 2.6, "aa": 1.2, "ad": 2, "as": 0.9, "ar": 2.8, "l1rate": 0.35, "l1filt": 0.18, "analog": 0.8, "slope": 3, "plev": 3.2}}, {"name": "Prophet Pad", "v": {"fxa": 1, "fxam": 0.35, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o2freq": 0.12, "cut": 1200, "res": 0.15, "feg": 0.8, "fa": 1, "fd": 2, "fs": 0.6, "aa": 0.9, "ad": 2, "as": 0.9, "ar": 2.5, "analog": 0.8, "hcut": 120, "hres": 0.1, "plev": 3.3}}, {"name": "Glass Pad", "v": {"fxb": 3, "fxbm": 0.4, "fxbt": 0.2, "fxbf": 0.7, "o1wave": 0, "o2wave": 2.3, "o2oct": 1, "m2": 0.5, "cut": 3000, "res": 0.4, "l1filt": 0.12, "l1rate": 0.2, "aa": 1.5, "ar": 3, "plev": 1.9}}, {"name": "Dark Matter", "v": {"fxb": 3, "fxbm": 0.45, "fxbt": 0.2, "fxbf": 0.8, "cut": 400, "res": 0.5, "mnoise": 0.2, "fa": 3, "feg": 2, "fd": 3, "fs": 0.5, "aa": 2.5, "ar": 4, "analog": 1, "plev": 1.6}}, {"name": "Sweep Pad", "v": {"fxa": 2, "fxam": 0.4, "fxar": 0.15, "fxad": 0.6, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "cut": 300, "feg": 3.5, "fa": 4, "fd": 4, "fs": 0.4, "res": 0.55, "aa": 1.5, "ar": 3, "plev": 3}}, {"name": "Choir Air", "v": {"fxa": 1, "fxam": 0.4, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.35, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 2, "o2wave": 2, "o2freq": 0.1, "hcut": 400, "hres": 0.3, "cut": 1800, "l1pwm": 0.3, "l1rate": 0.7, "aa": 1.2, "ar": 2.5, "plev": 3.6}}, {"name": "Breathing", "v": {"fxb": 3, "fxbm": 0.35, "fxbt": 0.2, "fxbf": 0.6, "mnoise": 0.3, "m1": 0.6, "cut": 900, "res": 0.3, "l1filt": 0.3, "l1rate": 0.12, "aa": 2, "ar": 3, "plev": 4.1}}, {"name": "Poly Shimmer", "v": {"fxa": 1, "fxam": 0.3, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.45, "fxbt": 0.2, "fxbf": 0.75, "pmo2": 0.2, "pmshape": 1, "o2oct": 1, "o2freq": 0.05, "cut": 2500, "aa": 1, "ar": 3, "plev": 2.3}}, {"name": "Super Wall", "v": {"fxa": 1, "fxam": 0.5, "fxar": 0.5, "fxad": 0.8, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o2freq": 0.2, "analog": 1, "spread": 1, "cut": 2200, "res": 0.1, "aa": 0.6, "ar": 2, "plev": 0.6}}, {"name": "Slow Phase", "v": {"fxa": 2, "fxam": 0.5, "fxar": 0.1, "fxad": 0.8, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 1.5, "l1pwm": 0.4, "l1rate": 0.3, "aa": 1, "ar": 2.5, "cut": 1500, "plev": -0.7}}]}, {"name": "Keys", "presets": [{"name": "Hollow Keys", "v": {"fxb": 2, "fxbm": 0.15, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 0, "o2wave": 2, "o2oct": 1, "m2": 0.45, "cut": 1900, "res": 0.1, "feg": 1, "fd": 0.9, "fs": 0.2, "ad": 1.6, "as": 0.25, "ar": 0.7, "slope": 3, "plev": -0.4}}, {"name": "Analog EP", "v": {"fxa": 1, "fxam": 0.25, "fxar": 0.8, "fxad": 0.5, "fxb": 2, "fxbm": 0.15, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 0, "o2wave": 0, "o2oct": 1, "o2freq": 0.05, "m2": 0.35, "cut": 1600, "res": 0.1, "feg": 1.5, "fd": 1.2, "fs": 0.3, "ad": 2, "as": 0.2, "ar": 0.6, "vel": 0.8, "plev": 2.8}}, {"name": "Clavi", "v": {"o1wave": 2.7, "m2": 0, "hcut": 300, "hres": 0.2, "cut": 2500, "res": 0.3, "feg": 2, "fd": 0.2, "fs": 0.1, "ad": 0.4, "as": 0, "ar": 0.1, "vel": 0.9, "plev": 5.699999999999999}}, {"name": "Poly Organ", "v": {"fxa": 1, "fxam": 0.35, "fxar": 5.5, "fxad": 0.3, "o1wave": 2, "o2wave": 2, "o2oct": 1, "m2": 0.6, "msub": 0.5, "cut": 4000, "res": 0, "feg": 0, "aa": 0.005, "ad": 1, "as": 1, "ar": 0.08, "l1pitch": 0.08, "l1rate": 6, "plev": -7.5}}, {"name": "Bell Keys", "v": {"fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "pmo2": 0.45, "pmfreq": 1, "o1wave": 0, "o2wave": 0, "o2oct": 1, "o2freq": 4.5, "m2": 0, "ad": 2.5, "as": 0, "ar": 2, "cut": 5000, "feg": 0, "plev": 4.1}}, {"name": "Harpsi", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 2.5, "o2oct": 1, "m2": 0.4, "hcut": 200, "cut": 3000, "res": 0.2, "feg": 2, "fd": 0.25, "fs": 0, "ad": 1, "as": 0, "ar": 0.3, "plev": 2.0999999999999996}}, {"name": "Mellow Tine", "v": {"fxa": 2, "fxam": 0.2, "fxar": 0.2, "fxad": 0.6, "fxb": 2, "fxbm": 0.15, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 0, "m2": 0, "pmo2": 0.15, "pmfreq": 1, "o2oct": 2, "ad": 1.5, "as": 0.1, "ar": 0.6, "vel": 0.9, "cut": 3000, "feg": 0.5, "plev": 1.7999999999999998}}, {"name": "Stab Keys", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o2freq": 0.1, "cut": 900, "res": 0.3, "feg": 3, "fd": 0.25, "fs": 0.1, "ad": 0.4, "as": 0.3, "ar": 0.2, "plev": 7.5}}, {"name": "Wurly Bite", "v": {"fxa": 1, "fxam": 0.2, "fxar": 0.6, "fxad": 0.5, "o1wave": 1.8, "m2": 0.4, "dist": 0.3, "cut": 1400, "feg": 1.5, "fd": 0.6, "fs": 0.3, "vel": 1, "ad": 1.5, "as": 0.4, "ar": 0.3, "plev": -2.5}}, {"name": "Toy Piano", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 0, "o2wave": 3, "o2oct": 2, "m2": 0.3, "ad": 0.8, "as": 0, "ar": 0.5, "cut": 5000, "hcut": 400, "feg": 0, "plev": 9.9}}]}, {"name": "Brass", "presets": [{"name": "Brass Section", "v": {"fxb": 2, "fxbm": 0.18, "fxbt": 0.1, "fxbf": 0.4, "o2freq": 0.09, "cut": 640, "res": 0.12, "feg": 2.6, "fa": 0.08, "fd": 0.7, "fs": 0.5, "fr": 0.4, "aa": 0.045, "ad": 0.6, "as": 0.85, "ar": 0.45, "analog": 0.6, "vel": 0.65, "drive": 2, "plev": -1.6}}, {"name": "Prophet Brass", "v": {"fxa": 1, "fxam": 0.2, "fxar": 0.6, "fxad": 0.5, "o2freq": 0.08, "cut": 500, "feg": 3, "fa": 0.07, "fd": 0.9, "fs": 0.45, "res": 0.15, "aa": 0.04, "ad": 1, "as": 0.85, "ar": 0.3, "analog": 0.7, "plev": -0.5}}, {"name": "Synth Horns", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 1.3, "o2wave": 1.3, "o2freq": 0.12, "cut": 700, "res": 0.1, "feg": 2.5, "fa": 0.12, "fd": 1, "fs": 0.5, "l2pitch": 0.2, "vel": 0.7, "aa": 0.08, "ar": 0.4, "plev": 8.7}}, {"name": "Bright Stab", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "cut": 900, "res": 0.25, "feg": 4, "fa": 0.005, "fd": 0.3, "fs": 0.2, "ad": 0.4, "as": 0.5, "ar": 0.2, "plev": 3.9}}, {"name": "Sync Brass", "v": {"fxa": 1, "fxam": 0.2, "fxar": 0.6, "fxad": 0.5, "sync": 1, "o2freq": 2, "pmfe": 0.3, "pmfreq": 1, "fa": 0.05, "fd": 0.5, "fs": 0.3, "cut": 2500, "feg": 0.5, "aa": 0.04, "ar": 0.3, "plev": 0.2}}, {"name": "Leap Brass", "v": {"fxa": 1, "fxam": 0.3, "fxar": 0.6, "fxad": 0.5, "fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o2freq": 0.1, "cut": 1100, "res": 0.1, "feg": 2, "fa": 0.03, "fd": 0.5, "fs": 0.6, "aa": 0.01, "ad": 0.5, "as": 0.9, "ar": 0.25, "plev": -1.4}}, {"name": "Soft Horns", "v": {"fxb": 3, "fxbm": 0.25, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 1.5, "cut": 600, "feg": 1.8, "fa": 0.2, "fd": 1.2, "fs": 0.5, "aa": 0.15, "ar": 0.6, "plev": 3.1}}, {"name": "Low Brass", "v": {"o1oct": -1, "o2oct": -1, "cut": 400, "feg": 2, "fa": 0.08, "fd": 0.6, "fs": 0.5, "aa": 0.06, "ar": 0.2, "mode": 1, "plev": -1.3}}, {"name": "Fanfare", "v": {"fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "mode": 2, "udet": 0.12, "cut": 1200, "feg": 2.5, "fa": 0.04, "fd": 0.6, "fs": 0.5, "aa": 0.03, "ar": 0.4, "plev": 2.2}}, {"name": "Brass Swell", "v": {"fxa": 1, "fxam": 0.3, "fxar": 0.6, "fxad": 0.5, "fa": 1.5, "fd": 2, "feg": 3, "fs": 0.6, "cut": 400, "aa": 1, "ad": 2, "as": 0.9, "ar": 0.8, "plev": -0.5}}]}, {"name": "Strings", "presets": [{"name": "String Machine", "v": {"fxa": 1, "fxam": 0.4, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o2freq": 0.16, "l1rate": 5.4, "l1pitch": 0.12, "aa": 0.4, "ad": 0.5, "as": 0.9, "ar": 1.3, "cut": 2400, "res": 0.06, "feg": 0.6, "slope": 2, "analog": 0.7, "plev": -2.4}}, {"name": "Ensemble", "v": {"fxa": 1, "fxam": 0.6, "fxar": 0.5, "fxad": 0.9, "fxb": 3, "fxbm": 0.25, "fxbt": 0.2, "fxbf": 0.6, "o2oct": 1, "o2freq": 0.1, "hcut": 250, "cut": 3500, "res": 0, "feg": 0, "aa": 0.3, "ar": 1.2, "plev": 2.5}}, {"name": "Prophet Strings", "v": {"fxa": 1, "fxam": 0.35, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o2freq": 0.14, "cut": 2000, "res": 0.05, "feg": 0.5, "aa": 0.5, "ad": 1, "as": 0.9, "ar": 1.5, "l1pitch": 0.1, "l1rate": 5, "analog": 0.8, "plev": -1.6}}, {"name": "Cello Section", "v": {"fxb": 3, "fxbm": 0.25, "fxbt": 0.2, "fxbf": 0.6, "o1oct": -1, "o2freq": 0.1, "cut": 1400, "res": 0.1, "feg": 0.8, "fa": 0.3, "aa": 0.25, "ar": 0.8, "l1pitch": 0.1, "l1rate": 5.5, "plev": -0.6}}, {"name": "Pizzicato", "v": {"fxb": 2, "fxbm": 0.25, "fxbt": 0.1, "fxbf": 0.4, "cut": 1800, "res": 0.2, "feg": 2, "fd": 0.15, "fs": 0, "ad": 0.3, "as": 0, "ar": 0.25, "plev": 2.7}}, {"name": "Slow Strings", "v": {"fxa": 1, "fxam": 0.3, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.4, "fxbt": 0.2, "fxbf": 0.75, "o2freq": 0.12, "cut": 1600, "feg": 0.5, "aa": 2, "ar": 3, "plev": 0.9}}, {"name": "High Strings", "v": {"fxa": 1, "fxam": 0.45, "fxar": 0.6, "fxad": 0.5, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o1oct": 1, "o2oct": 1, "o2freq": 0.1, "hcut": 400, "cut": 5000, "feg": 0, "aa": 0.4, "ar": 1.2, "plev": 6.8}}, {"name": "Dark Strings", "v": {"fxa": 2, "fxam": 0.25, "fxar": 0.08, "fxad": 0.6, "fxb": 3, "fxbm": 0.35, "fxbt": 0.2, "fxbf": 0.6, "cut": 700, "res": 0.15, "feg": 0.5, "aa": 0.6, "ar": 1.5, "plev": 3.2}}, {"name": "PWM Strings", "v": {"fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 2.4, "o2wave": 2.4, "l1pwm": 0.35, "l1rate": 0.5, "o2freq": 0.08, "aa": 0.4, "ar": 1.2, "cut": 2500, "feg": 0.3, "plev": -2.8}}, {"name": "Orchestral Swell", "v": {"fxb": 3, "fxbm": 0.4, "fxbt": 0.2, "fxbf": 0.7, "fa": 2, "fd": 2, "fs": 0.6, "feg": 2, "cut": 500, "aa": 1.8, "ad": 2, "as": 0.9, "ar": 2, "plev": -0.2}}]}, {"name": "Pluck", "presets": [{"name": "Res Pluck", "v": {"fxb": 1, "fxbm": 0.18, "fxbt": 0.375, "fxbf": 0.4, "o1wave": 2.45, "m2": 0, "cut": 260, "res": 0.72, "feg": 4.8, "fa": 0.001, "fd": 0.22, "fs": 0, "fr": 0.3, "ad": 0.9, "as": 0, "ar": 0.6, "kbd": 1, "plev": -2.4}}, {"name": "Harp Pluck", "v": {"fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 0, "o2oct": 1, "m2": 0.3, "cut": 1200, "res": 0.4, "feg": 3.5, "fd": 0.25, "fs": 0, "ad": 1.2, "as": 0, "ar": 1, "plev": 2.7}}, {"name": "Marimba", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 0, "m2": 0, "pmo2": 0.25, "pmfreq": 1, "o2oct": 2, "ad": 0.4, "as": 0, "ar": 0.35, "cut": 3000, "feg": 0, "hcut": 150, "plev": 6.800000000000001}}, {"name": "Plucked String", "v": {"fxb": 1, "fxbm": 0.2, "fxbt": 0.375, "fxbf": 0.4, "o1wave": 2.6, "cut": 1500, "res": 0.3, "feg": 3, "fd": 0.2, "fs": 0, "ad": 1, "as": 0, "ar": 0.5, "plev": -3.7}}, {"name": "Bubble Pluck", "v": {"fxb": 1, "fxbm": 0.3, "fxbt": 0.25, "fxbf": 0.4, "res": 0.8, "cut": 400, "feg": 4, "fd": 0.12, "fs": 0, "ad": 0.3, "as": 0, "ar": 0.3, "plev": 0.7999999999999998}}, {"name": "Glass Pluck", "v": {"fxb": 3, "fxbm": 0.35, "fxbt": 0.2, "fxbf": 0.6, "pmo2": 0.4, "pmfreq": 1, "o1wave": 0, "o2wave": 0, "o2oct": 1, "o2freq": 7, "m2": 0, "ad": 0.9, "as": 0, "ar": 0.8, "cut": 6000, "feg": 0, "plev": 1.5999999999999996}}, {"name": "Short Synth", "v": {"cut": 600, "res": 0.3, "feg": 3, "fd": 0.1, "fs": 0, "ad": 0.2, "as": 0, "ar": 0.15, "plev": 5.6}}, {"name": "Kalimba", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "o1wave": 0, "m2": 0, "pmo2": 0.3, "pmfreq": 1, "o2oct": 1, "o2freq": 5, "ad": 0.7, "as": 0, "ar": 0.6, "hcut": 200, "cut": 4000, "feg": 0, "plev": 7.1}}, {"name": "Ping", "v": {"fxb": 1, "fxbm": 0.25, "fxbt": 0.375, "fxbf": 0.4, "o1wave": 0, "m1": 0.3, "m2": 0, "res": 0.9, "cut": 1200, "feg": 3, "fd": 0.08, "fs": 0, "ad": 0.5, "as": 0, "ar": 0.4, "plev": 1}}, {"name": "Mallet Delay", "v": {"fxb": 1, "fxbm": 0.35, "fxbt": 0.375, "fxbf": 0.45, "o1wave": 0, "o2wave": 2, "o2oct": 1, "m2": 0.4, "cut": 2500, "feg": 2, "fd": 0.2, "fs": 0, "ad": 0.6, "as": 0, "ar": 0.4, "plev": -0.7}}]}, {"name": "Arp", "presets": [{"name": "Arp Classic", "v": {"fxb": 1, "fxbm": 0.25, "fxbt": 0.375, "fxbf": 0.4, "arp": 1, "arpm": 0, "arpo": 2, "arpr": 3, "tempo": 120, "cut": 900, "res": 0.4, "feg": 3, "fd": 0.15, "fs": 0.1, "ad": 0.3, "as": 0.2, "ar": 0.15, "plev": 6.4}}, {"name": "Up Down Glass", "v": {"fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "arp": 1, "arpm": 2, "arpo": 3, "arpr": 3, "tempo": 112, "o1wave": 0, "m2": 0, "pmo2": 0.3, "pmfreq": 1, "o2oct": 1, "ad": 0.5, "as": 0, "ar": 0.3, "cut": 5000, "feg": 0, "plev": 8.2}}, {"name": "Random Bleeps", "v": {"fxb": 1, "fxbm": 0.3, "fxbt": 0.375, "fxbf": 0.4, "arp": 1, "arpm": 3, "arpo": 2, "arpr": 4, "tempo": 110, "o1wave": 2.5, "m2": 0, "res": 0.6, "cut": 1500, "feg": 2, "fd": 0.1, "fs": 0, "ad": 0.2, "as": 0, "ar": 0.1, "plev": 7.1}}, {"name": "Bass Arp", "v": {"arp": 1, "arpm": 0, "arpo": 1, "arpr": 3, "tempo": 124, "mode": 1, "cut": 300, "res": 0.5, "feg": 3, "fd": 0.12, "fs": 0.05, "msub": 0.6, "ad": 0.3, "as": 0.5, "ar": 0.08, "plev": 1.7}}, {"name": "Triplet Pluck", "v": {"fxb": 1, "fxbm": 0.3, "fxbt": 0.25, "fxbf": 0.45, "arp": 1, "arpm": 2, "arpo": 2, "arpr": 4, "tempo": 100, "cut": 1100, "feg": 2.5, "fd": 0.12, "fs": 0, "ad": 0.3, "as": 0, "ar": 0.2, "plev": 3.5999999999999996}}, {"name": "Latch Sequence", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "arp": 1, "arpl": 1, "arpm": 4, "arpo": 1, "arpr": 3, "tempo": 100, "cut": 700, "res": 0.5, "feg": 3, "fd": 0.2, "fs": 0.1, "ad": 0.4, "as": 0.3, "ar": 0.2, "plev": 9.7}}, {"name": "Octave Jumper", "v": {"fxa": 1, "fxam": 0.3, "fxar": 0.6, "fxad": 0.5, "arp": 1, "arpm": 0, "arpo": 4, "arpr": 2, "tempo": 110, "cut": 2000, "res": 0.3, "feg": 1, "fd": 0.2, "fs": 0.3, "ad": 0.3, "as": 0.5, "ar": 0.15, "plev": 9}}, {"name": "Downward Spiral", "v": {"fxb": 3, "fxbm": 0.35, "fxbt": 0.2, "fxbf": 0.6, "arp": 1, "arpm": 1, "arpo": 3, "arpr": 5, "tempo": 90, "o1wave": 0, "m2": 0.3, "cut": 2500, "feg": 1, "fd": 0.1, "fs": 0.2, "ad": 0.2, "as": 0.3, "ar": 0.2, "plev": 9.5}}, {"name": "Arp Pad", "v": {"fxb": 3, "fxbm": 0.4, "fxbt": 0.2, "fxbf": 0.6, "arp": 1, "arpm": 0, "arpo": 2, "arpr": 1, "tempo": 96, "aa": 0.2, "ad": 1, "as": 0.8, "ar": 0.8, "cut": 1000, "feg": 1.5, "fd": 0.5, "fs": 0.5, "plev": 7.4}}, {"name": "Acid Arp", "v": {"fxb": 1, "fxbm": 0.2, "fxbt": 0.375, "fxbf": 0.4, "arp": 1, "arpm": 2, "arpo": 2, "arpr": 3, "tempo": 128, "mode": 1, "res": 0.8, "cut": 400, "feg": 4, "fd": 0.15, "fs": 0.05, "drive": 5, "ad": 0.3, "as": 0.6, "ar": 0.08, "plev": -2.8}}]}, {"name": "Poly Mod", "presets": [{"name": "Poly Mod Bells", "v": {"fxb": 3, "fxbm": 0.35, "fxbt": 0.2, "fxbf": 0.6, "pmo2": 0.5, "pmfreq": 1, "o1wave": 0, "o2wave": 0, "o2oct": 1, "o2freq": 6.9, "m2": 0, "ad": 2, "as": 0, "ar": 1.5, "cut": 6000, "feg": 0, "plev": 4.9}}, {"name": "Laser Drop", "v": {"fxb": 1, "fxbm": 0.2, "fxbt": 0.375, "fxbf": 0.4, "pmfe": 0.8, "pmfreq": 1, "fd": 0.3, "fs": 0, "mode": 1, "cut": 3000, "feg": 0, "res": 0.2, "plev": -0.3}}, {"name": "Growl Shape", "v": {"pmo2": 0.3, "pmshape": 1, "o2oct": -1, "o2wave": 0, "m2": 0.2, "cut": 1500, "res": 0.25, "feg": 1, "fd": 0.4, "fs": 0.5, "plev": 4.1}}, {"name": "Metal Keys", "v": {"fxa": 2, "fxam": 0.3, "fxar": 0.2, "fxad": 0.6, "pmo2": 0.45, "pmfreq": 1, "pmlpf": 1, "o2freq": 3.3, "m2": 0.2, "ad": 1, "as": 0.2, "ar": 0.5, "cut": 2000, "feg": 1, "fd": 0.6, "fs": 0.3, "plev": 1.5999999999999996}}, {"name": "Formant Talk", "v": {"pmo2": 0.35, "pmlpf": 1, "res": 0.7, "cut": 800, "o2wave": 0, "o2oct": -1, "m2": 0.3, "mode": 1, "gon": 1, "glide": 0.08, "feg": 0.5, "plev": 2.5}}, {"name": "HPF Snap", "v": {"fxb": 2, "fxbm": 0.2, "fxbt": 0.1, "fxbf": 0.4, "pmfe": 0.5, "pmhpf": 1, "hcut": 100, "hres": 0.6, "fd": 0.15, "fs": 0, "cut": 3000, "feg": 0, "ad": 0.8, "as": 0.4, "plev": 4.4}}, {"name": "Sync Sweep Keys", "v": {"fxa": 1, "fxam": 0.25, "fxar": 0.6, "fxad": 0.5, "sync": 1, "pmfe": 0.45, "pmfreq": 1, "fd": 0.6, "fs": 0.2, "o2freq": 1, "m1": 0, "m2": 1, "cut": 3500, "feg": 0.5, "plev": 3.4}}, {"name": "Low Freq Wobble", "v": {"o2lo": 1, "o2kt": 0, "o2wave": 0, "o2freq": 0, "o2oct": 1, "m2": 0, "pmo2": 0.4, "pmlpf": 1, "res": 0.4, "cut": 900, "feg": 0.5, "plev": 4.5}}, {"name": "Clang", "v": {"fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "pmo2": 0.7, "pmfreq": 1, "pmshape": 1, "o2freq": 6.5, "m2": 0.1, "ad": 1.2, "as": 0, "ar": 1, "hcut": 300, "cut": 5000, "feg": 0, "plev": 7}}, {"name": "FM Bass Keys", "v": {"pmo2": 0.3, "pmfreq": 1, "o2freq": 0, "o2wave": 0, "m2": 0, "fd": 0.3, "feg": 2, "cut": 600, "fs": 0.2, "ad": 0.8, "as": 0.5, "plev": 3.3}}]}, {"name": "Atmos", "presets": [{"name": "S&H Bubbles", "v": {"fxb": 1, "fxbm": 0.25, "fxbt": 0.375, "fxbf": 0.4, "o1wave": 2, "m2": 0.5, "l1wave": 4, "l1rate": 7, "l1filt": 0.65, "res": 0.78, "cut": 900, "feg": 0.8, "ar": 0.8, "plev": -1.8}}, {"name": "Wind", "v": {"fxb": 3, "fxbm": 0.5, "fxbt": 0.2, "fxbf": 0.6, "mnoise": 1, "m1": 0, "m2": 0, "cut": 900, "res": 0.7, "l1filt": 0.4, "l1rate": 0.1, "aa": 2, "ar": 3, "hcut": 200, "feg": 0, "plev": 10.7}}, {"name": "Space Drone", "v": {"fxa": 2, "fxam": 0.4, "fxar": 0.07, "fxad": 0.6, "fxb": 3, "fxbm": 0.5, "fxbt": 0.2, "fxbf": 0.9, "o1oct": -1, "o2freq": 7, "cut": 600, "res": 0.5, "l1filt": 0.25, "l1rate": 0.05, "aa": 3, "ar": 5, "feg": 0.5, "plev": 2.5}}, {"name": "Laser", "v": {"fxb": 1, "fxbm": 0.3, "fxbt": 0.375, "fxbf": 0.4, "pmfe": 0.9, "pmfreq": 1, "fd": 0.25, "fs": 0, "mode": 1, "res": 0.3, "cut": 4000, "feg": 0, "plev": 0.6}}, {"name": "Sci-Fi Sweep", "v": {"fxb": 1, "fxbm": 0.35, "fxbt": 0.4, "fxbf": 0.6, "res": 0.9, "cut": 200, "feg": 5, "fa": 2, "fd": 3, "fs": 0.3, "aa": 1, "ar": 3, "plev": -1.3}}, {"name": "Ring Bells", "v": {"fxb": 3, "fxbm": 0.5, "fxbt": 0.2, "fxbf": 0.8, "pmo2": 0.55, "pmfreq": 1, "o1wave": 0, "o2wave": 0, "o2freq": 3.86, "m2": 0, "ad": 4, "as": 0, "ar": 4, "cut": 6000, "feg": 0, "plev": 4.5}}, {"name": "Haunted", "v": {"fxa": 3, "fxam": 0.4, "fxar": 0.15, "fxad": 0.6, "fxb": 3, "fxbm": 0.45, "fxbt": 0.2, "fxbf": 0.6, "o1wave": 0, "m2": 0.3, "l1pitch": 0.2, "l1rate": 0.3, "hcut": 300, "aa": 1.5, "ar": 3, "cut": 2000, "feg": 0, "plev": 10.3}}, {"name": "Noise Sweep", "v": {"fxa": 2, "fxam": 0.4, "fxar": 0.2, "fxad": 0.6, "fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "mnoise": 1, "m1": 0, "m2": 0, "cut": 200, "feg": 5, "fa": 3, "fd": 3, "fs": 0.3, "res": 0.6, "aa": 2, "ar": 3, "plev": 8.7}}, {"name": "Feedback Howl", "v": {"fxb": 3, "fxbm": 0.3, "fxbt": 0.2, "fxbf": 0.6, "mfb": 1, "drive": 8, "res": 0.6, "cut": 800, "l1filt": 0.2, "l1rate": 0.2, "feg": 0.5, "plev": -3}}, {"name": "Drone Machine", "v": {"fxb": 3, "fxbm": 0.4, "fxbt": 0.2, "fxbf": 0.6, "o2lo": 1, "o2kt": 0, "pmo2": 0.3, "pmlpf": 1, "mode": 2, "udet": 0.2, "cut": 500, "res": 0.5, "aa": 2, "ar": 4, "dist": 0.3, "feg": 0.5, "plev": -0.6}}]}];
+const GLOBALS=["os", "vol", "bendr"];
+
 const hz=v=>v<1000?(v<10?v.toFixed(2):v<100?v.toFixed(1):v.toFixed(0))+' Hz':(v/1000).toFixed(2)+' kHz';
 const sec=v=>v<1?Math.round(v*1000)+' ms':v.toFixed(2)+' s';
 const pct=v=>Math.round(v*100)+' %';
 const sgn=(v,d,u)=>(v>=0?'+':'−')+Math.abs(v).toFixed(d)+u;
 const WN=['Triangle','Saw','Square','Pulse'];
 const wav=v=>{const i=Math.floor(v+1e-6),f=v-i;if(i>=3)return'Pulse 8 %';if(f<.03)return WN[i];if(f>.97)return WN[i+1];return WN[i]+' › '+WN[i+1]+' '+Math.round(f*100)+'%'};
-const K=(l,min,max,d,c,f)=>({t:'k',l,min,max,d,c,f}),S=(l,o,vals,d)=>({t:'s',l,o,vals,d}),B=(l,d)=>({t:'b',l,d});
+const FMT={hz,sec,pct,wave:wav,semi:v=>sgn(v,2,' st'),oct:v=>sgn(v,1,' oct'),drive:v=>v.toFixed(1)+'×',cents:v=>Math.round(v*100)+' ct',bip:v=>sgn(v*100,0,' %'),bpm:v=>Math.round(v)+' BPM',db:v=>sgn(v,1,' dB'),'':v=>String(v)};
 const coarse=matchMedia('(pointer:coarse)').matches;
-const PS={
- l1wave:S('Wave',['Tri','Square','Saw','Ramp','S&H'],[0,1,2,3,4],0),l1rate:K('Rate',.05,80,5,'log',hz),
- l1pitch:K('Pitch',0,1,0,'lin',pct),l1filt:K('Filter',0,1,0,'lin',pct),l1pwm:K('Wave',0,1,0,'lin',pct),
- l2wave:S('Wave',['Tri','Square','Saw','Ramp','S&H'],[0,1,2,3,4],0),l2rate:K('Rate',.05,80,5.5,'log',hz),
- l2pitch:K('Pitch',0,1,.22,'lin',pct),l2filt:K('Filter',0,1,0,'lin',pct),l2pwm:K('Wave',0,1,0,'lin',pct),
- gon:B('Glide on',0),glide:K('Glide time',.005,3,.1,'log',sec),
- o1oct:S('Octave',["16'","8'","4'","2'"],[-1,0,1,2],0),o1wave:K('Wave',0,3,1,'lin',wav),
- o2oct:S('Octave',["16'","8'","4'","2'"],[-1,0,1,2],0),o2freq:K('Frequency',-7,7,.07,'lin',v=>sgn(v,2,' st')),o2wave:K('Wave',0,3,1,'lin',wav),sync:B('Hard sync',0),
- m1:K('Osc 1',0,1,1,'lin',pct),msub:K('Sub osc',0,1,0,'lin',pct),m2:K('Osc 2',0,1,.8,'lin',pct),mnoise:K('Noise',0,1,0,'lin',pct),mfb:K('Feedback',0,1,0,'lin',pct),
- cut:K('Cutoff',20,20000,1200,'log',hz),res:K('Resonance',0,1,.2,'lin',pct),drive:K('Multidrive',1,12,1.5,'log',v=>v.toFixed(1)+'×'),
- slope:S('Slope',['6 dB','12 dB','18 dB','24 dB'],[1,2,3,4],4),kbd:K('KB amount',0,2,.5,'lin',pct),feg:K('EG amount',-6,6,2,'lin',v=>sgn(v,1,' oct')),
- fa:K('Attack',.001,10,.005,'log',sec),fd:K('Decay',.001,10,.4,'log',sec),fs:K('Sustain',0,1,.3,'lin',pct),fr:K('Release',.001,10,.3,'log',sec),
- aa:K('Attack',.001,10,.003,'log',sec),ad:K('Decay',.001,10,.4,'log',sec),as:K('Sustain',0,1,.8,'lin',pct),ar:K('Release',.001,10,.3,'log',sec),
- mode:S('Voices',['Poly 8','Mono','Unison'],[0,1,2],0),os:S('Quality',['2× OS','4× OS','8× OS'],[2,4,8],coarse?2:4),bendr:S('Bend',['±2','±7','±12'],[2,7,12],2),
- udet:K('Uni detune',0,.6,.15,'lin',v=>Math.round(v*100)+' ct'),analog:K('Drift',0,1,.4,'lin',pct),vel:K('Velocity',0,1,.5,'lin',pct),
- vol:K('Volume',0,1,.7,'lin',pct)
-};
-const GLOBAL=['os','vol','bendr'];
+const PS={};
+for(const d of PDEF)PS[d.id]=d.kind==='knob'?{t:'k',l:d.name,min:d.min,max:d.max,d:d.d,c:d.log?'log':'lin',f:FMT[d.fmt]}:d.kind==='choice'?{t:'s',l:d.name,o:d.opts,vals:d.vals,d:d.d}:{t:'b',l:d.name,d:d.d};
+PS.os.d=coarse?2:4;
+const GLOBAL=GLOBALS;
 const D={};for(const k in PS)D[k]=PS[k].d;
-const FACT=[
- ['Init',{}],
- ['Kaskade Bass',{o2wave:2,o2freq:-.04,msub:.6,m2:.7,cut:320,res:.38,drive:3,feg:3.4,fa:.002,fd:.3,fs:.12,fr:.18,aa:.002,ad:.6,as:.85,ar:.12,kbd:.7}],
- ['Brass Section',{o2freq:.09,cut:640,res:.12,feg:2.6,fa:.08,fd:.7,fs:.5,fr:.4,aa:.045,ad:.6,as:.85,ar:.45,analog:.6,vel:.65,drive:2}],
- ['Warm Pad',{o1wave:1.55,o2wave:1.15,o2freq:.13,cut:820,res:.18,feg:1.3,fa:1.3,fd:2.2,fs:.6,fr:2.6,aa:1.2,ad:2,as:.9,ar:2.8,l1rate:.35,l1filt:.18,analog:.8,slope:3}],
- ['Sync Lead',{mode:1,sync:1,o2oct:1,o2freq:4.6,m1:0,m2:1,cut:3200,res:.22,feg:1.5,fd:.8,fs:.6,gon:1,glide:.07,l2pitch:.25,drive:2.4}],
- ['Res Pluck',{o1wave:2.45,m2:0,cut:260,res:.72,feg:4.8,fa:.001,fd:.22,fs:0,fr:.3,ad:.9,as:0,ar:.6,kbd:1}],
- ['Feedback Grit',{mfb:.75,drive:6,cut:1400,res:.3,o2oct:-1,msub:.3,feg:2,fd:.5,fs:.4}],
- ['Strings',{o2freq:.16,l1rate:5.4,l1pitch:.12,aa:.4,ad:.5,as:.9,ar:1.3,cut:2400,res:.06,feg:.6,slope:2,analog:.7}],
- ['Hollow Keys',{o1wave:0,o2wave:2,o2oct:1,m2:.45,cut:1900,res:.1,feg:1,fd:.9,fs:.2,ad:1.6,as:.25,ar:.7,slope:3}],
- ['Wobble',{mode:1,msub:.8,l1rate:3.2,l1filt:.55,cut:380,res:.45,drive:3,feg:.5}],
- ['Unison Lead',{mode:2,udet:.2,cut:2600,res:.2,gon:1,glide:.06,feg:1.2,drive:2}],
- ['S&H Bubbles',{o1wave:2,m2:.5,l1wave:4,l1rate:7,l1filt:.65,res:.78,cut:900,feg:.8,ar:.8}]
-];
 const SEC={};
 {const all=[...L.knobs,...L.sels,...L.togs];for(const c of all){const s=L.sections.find(([x,y,w,h])=>c.x>=x&&c.x<=x+w&&c.y>=y&&c.y<=y+h);SEC[c.id]=s?s[4]:''}}
 const toV=(s,n)=>s.c==='log'?s.min*Math.pow(s.max/s.min,n):s.min+n*(s.max-s.min);
@@ -278,11 +413,11 @@ for(const k of L.knobs){const D=L.KS[k.s];html+=`<div class="a kn" data-p="${k.i
 for(const s of L.sels){const y0=s.y-(s.n-1)*L.LED_DY/2;html+=`<button class="sl" data-p="${s.id}" aria-label="${SEC[s.id]} ${PS[s.id].l}" style="${px(s.x-12,s.y-12,24,24)}"><img class="pad" src="${A}btn_sel.png" alt=""></button>`;
  for(let i=0;i<s.n;i++)html+=`<img class="led" data-l="${s.id}" data-i="${i}" src="${A}led_on.png" alt="" style="left:${s.x+21}px;top:${y0+i*L.LED_DY}px">`}
 for(const t of L.togs)html+=`<button class="tg" data-p="${t.id}" aria-label="${SEC[t.id]} ${PS[t.id].l}" aria-pressed="false" style="${px(t.x-18,t.y-12,36,24)}"><img class="pad" src="${A}btn_tog.png" alt=""><img class="led" src="${A}led_on.png" alt=""></button>`;
-L.presets.forEach(([x,y],i)=>{const[w,h]=L.PB;html+=`<button class="pb" data-i="${i}" aria-label="Preset ${i+1} ${FACT[i][0]}" style="${px(x-w/2,y-h/2,w,h)}"><img class="pad" src="${A}btn_preset.png" alt=""><span>${i+1}</span><img class="led" src="${A}led_on.png" alt=""></button>`});
-const BIMG={store:'wide',fact:'wide',oup:'oct',odn:'oct',panic:'top',pow:'top'},BTXT={store:'Store',fact:'Factory',oup:'+',odn:'−',panic:'Panic',pow:'Power'};
+L.presets.forEach(([x,y],i)=>{const[w,h]=L.PB;html+=`<button class="pb" data-i="${i}" aria-label="Preset ${i+1}" style="${px(x-w/2,y-h/2,w,h)}"><img class="pad" src="${A}btn_preset.png" alt=""><span>${i+1}</span><img class="led" src="${A}led_on.png" alt=""></button>`});
+const BIMG={store:'wide',fact:'wide',bdn:'wide',bup:'wide',oup:'oct',odn:'oct',panic:'top',pow:'top'},BTXT={store:'Store',fact:'Factory',bdn:'Bank −',bup:'Bank +',oup:'+',odn:'−',panic:'Panic',pow:'Power'};
 for(const id in L.buttons){const[x,y,w,h]=L.buttons[id];html+=`<button class="bt" id="${id}" style="${px(x-w/2,y-h/2,w,h)}"><img class="pad" src="${A}btn_${BIMG[id]}.png" alt="">${id==='pow'?`<img class="led" src="${A}led_on.png" alt="">`:''}<span${id==='pow'?' style="margin-left:14px"':''}>${BTXT[id]}</span></button>`}
 {const[x,y,w,h]=L.lcd;html+=`<div class="lcd" style="${px(x,y,w,h)}"><div class="x" id="pn">01 Init</div><div class="y" id="pl">Power drücken oder Taste spielen</div><div class="z" id="pv">&nbsp;</div><canvas id="scope"></canvas><div class="w" id="stat">Audio aus</div><img src="${A}lcd_glass.png" alt=""></div>`}
-html+=`<div class="st" id="midi" style="left:840px;top:36px;width:180px">MIDI: –</div><div class="oct" id="oct" style="left:142px;top:680px;width:40px">0</div>`;
+html+=`<div class="st" id="midi" style="left:1340px;top:36px;width:200px">MIDI: –</div><div class="oct" id="oct" style="left:142px;top:680px;width:40px">0</div>`;
 for(const id in L.wheels){const[x,y,w,h]=L.wheels[id];html+=`<div class="whl" id="${id}" tabindex="0" aria-label="${id==='wb'?'Pitch bend':'Mod wheel'}" style="${px(x,y,w,h)}"><img class="rg" src="${A}wheel_ridges.png" alt="" style="height:${h*3}px"><i class="mk"></i><img src="${A}wheel_shade.png" alt="" style="top:0;height:100%"></div>`}
 {const[kx,ky,kw,kh]=L.keys,ww=kw/L.WHITES;let wi=0,wk='',bk='';
  for(let i=0;i<L.NUM_KEYS;i++){const n=L.LOW_NOTE+i,blk=[1,3,6,8,10].includes(n%12);
@@ -293,28 +428,31 @@ stage.insertAdjacentHTML('beforeend',html);
 
 /* Skalierung auf die verfügbare Breite */
 const wrap=$('#wrap'),fit=$('#fit');
-const scaleIt=()=>{const w=wrap.clientWidth,s=Math.max(.62,Math.min(1.4,w/1240));stage.style.transform=`scale(${s})`;fit.style.width=1240*s+'px';fit.style.height=820*s+'px';stage.dataset.s=s};
+const scaleIt=()=>{const w=wrap.clientWidth,s=Math.max(.5,Math.min(1.3,w/L.W));stage.style.transform=`scale(${s})`;fit.style.width=L.W*s+'px';fit.style.height=L.H*s+'px';stage.dataset.s=s};
 new ResizeObserver(scaleIt).observe(wrap);scaleIt();
 
 /* ===================== ZUSTAND ===================== */
-let cur={...D},sel=0,edited=false,slots={};
-try{slots=JSON.parse(localStorage.getItem('kaskade-slots')||'{}')||{}}catch(e){slots={}}
+let cur={...D},bank=0,sel=0,edited=false,slots={};
+try{slots=JSON.parse(localStorage.getItem('kaskade-slots-v3')||'{}')||{}}catch(e){slots={}}
 try{const g=JSON.parse(localStorage.getItem('kaskade-global')||'{}');for(const k of GLOBAL)if(g[k]!==undefined)cur[k]=g[k]}catch(e){}
 const saveGlobal=()=>{try{const g={};for(const k of GLOBAL)g[k]=cur[k];localStorage.setItem('kaskade-global',JSON.stringify(g))}catch(e){}};
+const slotKey=()=>bank+'-'+sel;
+const saveSlots=()=>{try{localStorage.setItem('kaskade-slots-v3',JSON.stringify(slots))}catch(e){}};
 let ctx=null,node=null,an=null,send=null,q=[];
 const post=m=>{if(send)send(m);else if(m.t!=='p'&&m.t!=='all'&&q.length<64)q.push(m)};
 const refresh=id=>{const s=PS[id],v=cur[id];
  if(s.t==='k'){const el=stage.querySelector(`.kn[data-p="${id}"]`);const n=Math.max(0,Math.min(1,toN(s,v)));el.firstElementChild.style.transform=`rotate(${-135+270*n}deg)`;el.setAttribute('aria-valuenow',n.toFixed(3));el.setAttribute('aria-valuetext',s.f(v))}
  else if(s.t==='s'){const i=s.vals.indexOf(v);stage.querySelectorAll(`.led[data-l="${id}"]`).forEach(l=>l.classList.toggle('on',+l.dataset.i===i));stage.querySelector(`.sl[data-p="${id}"]`).setAttribute('aria-description',s.o[i]||'')}
  else{const el=stage.querySelector(`.tg[data-p="${id}"]`);el.setAttribute('aria-pressed',v?'true':'false');el.querySelector('.led').classList.toggle('on',!!v)}};
-const showName=()=>{$('#pn').textContent=String(sel+1).padStart(2,'0')+' '+FACT[sel][0]+(slots[sel]?' ·U':'')+(edited?' *':'')};
+const showName=()=>{const c=LIB[bank];$('#pn').textContent=c.name+' '+String(sel+1).padStart(2,'0')+' '+c.presets[sel].name+(slots[slotKey()]?' ·U':'')+(edited?' *':'')};
 const showParam=id=>{$('#pl').textContent=(SEC[id]?SEC[id]+' › ':'')+PS[id].l;$('#pv').textContent=fmt(id,cur[id])};
 const setVal=(id,v,quiet)=>{cur[id]=v;refresh(id);post({t:'p',k:id,v});
  if(id==='os')statLine();if(GLOBAL.includes(id))saveGlobal();else if(!quiet&&!edited){edited=true;showName()}if(!quiet)showParam(id)};
 const setN=(id,n)=>{const s=PS[id];n=Math.max(0,Math.min(1,n));let v=toV(s,n);if(id==='o2freq'&&Math.abs(v)<.04)v=0;setVal(id,v)};
-const load=i=>{sel=i;const pv=slots[i]||{...D,...FACT[i][1]};for(const k in PS){if(GLOBAL.includes(k))continue;cur[k]=pv[k]!==undefined?pv[k]:D[k]}
- for(const k in PS)refresh(k);post({t:'all',p:cur});edited=false;showName();
+const load=i=>{sel=i;const pv=slots[slotKey()]||{...D,...LIB[bank].presets[i].v};for(const k in PS){if(GLOBAL.includes(k))continue;cur[k]=pv[k]!==undefined?pv[k]:D[k]}
+ for(const k in PS)if(stage.querySelector(`[data-p="${k}"]`))refresh(k);post({t:'all',p:cur});edited=false;showName();
  stage.querySelectorAll('.pb').forEach(b=>b.querySelector('.led').classList.toggle('on',+b.dataset.i===i))};
+const setBank=d=>{bank=(bank+d+LIB.length)%LIB.length;load(0);$('#pl').textContent='Bank '+(bank+1)+' / '+LIB.length;$('#pv').textContent=LIB[bank].name};
 
 /* ===================== AUDIO ===================== */
 let engineName='';
@@ -361,10 +499,11 @@ stage.addEventListener('focusin',e=>{const k=e.target.closest('[data-p]');if(k)s
 stage.addEventListener('click',e=>{
  const sb=e.target.closest('.sl');if(sb){const id=sb.dataset.p,s=PS[id],i=s.vals.indexOf(cur[id]);setVal(id,s.vals[(i+1)%s.vals.length]);return}
  const tg=e.target.closest('.tg');if(tg){setVal(tg.dataset.p,cur[tg.dataset.p]?0:1);return}
- const pb=e.target.closest('.pb');if(pb){load(+pb.dataset.i);$('#pl').textContent='Preset geladen';$('#pv').textContent=FACT[sel][0];return}
+ const pb=e.target.closest('.pb');if(pb){load(+pb.dataset.i);$('#pl').textContent='Preset geladen';$('#pv').textContent=LIB[bank].presets[sel].name;return}
  const bt=e.target.closest('.bt');if(!bt)return;
- if(bt.id==='store'){const o={};for(const k in PS)if(!GLOBAL.includes(k))o[k]=cur[k];slots[sel]=o;try{localStorage.setItem('kaskade-slots',JSON.stringify(slots))}catch(x){}edited=false;showName();$('#pl').textContent='Gespeichert auf Platz '+(sel+1);$('#pv').textContent=' '}
- else if(bt.id==='fact'){delete slots[sel];try{localStorage.setItem('kaskade-slots',JSON.stringify(slots))}catch(x){}load(sel);$('#pl').textContent='Werksklang wiederhergestellt';$('#pv').textContent=FACT[sel][0]}
+ if(bt.id==='store'){const o={};for(const k in PS)if(!GLOBAL.includes(k))o[k]=cur[k];slots[slotKey()]=o;saveSlots();edited=false;showName();$('#pl').textContent='Gespeichert: '+LIB[bank].name+' '+(sel+1);$('#pv').textContent=' '}
+ else if(bt.id==='fact'){delete slots[slotKey()];saveSlots();load(sel);$('#pl').textContent='Werksklang wiederhergestellt';$('#pv').textContent=LIB[bank].presets[sel].name}
+ else if(bt.id==='bdn')setBank(-1);else if(bt.id==='bup')setBank(1);
  else if(bt.id==='oup')setOct(1);else if(bt.id==='odn')setOct(-1);
  else if(bt.id==='panic'){post({t:'panic'});lit.clear();keyImgs()}
  else if(bt.id==='pow'){if(!ctx)init();else if(ctx.state==='running')ctx.suspend().then(setPow);else ctx.resume().then(setPow)}});

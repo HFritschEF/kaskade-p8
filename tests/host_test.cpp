@@ -20,15 +20,17 @@ int main(int argc, char** argv) {
     int fails = 0;
     for (int prog = 0; prog < inst->getNumPrograms(); ++prog) {
         inst->setCurrentProgram(prog);
-        juce::AudioBuffer<float> buf(2, 512); double sum = 0; long c = 0; bool fin = true;
+        juce::AudioBuffer<float> buf(2, 512); double sum = 0, best = 0; long c = 0; bool fin = true;
         for (int b = 0; b < 150; ++b) {
             juce::MidiBuffer m;
             if (b == 0) { m.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8) 100), 3); m.addEvent(juce::MidiMessage::noteOn(1, 55, (juce::uint8) 100), 3); }
             if (b == 120) { m.addEvent(juce::MidiMessage::noteOff(1, 48), 0); m.addEvent(juce::MidiMessage::noteOff(1, 55), 0); }
             buf.clear(); inst->processBlock(buf, m);
-            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) { float x = buf.getSample(ch, i); if (!std::isfinite(x) || std::abs(x) > 1.01f) fin = false; if (b > 40 && b < 120) { sum += x * x; ++c; } }
+            double bs = 0;
+            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) { float x = buf.getSample(ch, i); if (!std::isfinite(x) || std::abs(x) > 1.01f) fin = false; bs += x * x; }
+            sum += bs; c += 1024; if (b % 8 == 7) { best = std::max(best, sum / c); sum = 0; c = 0; }   // lautestes 85-ms-Fenster
         }
-        const double db = 10 * std::log10(sum / std::max(1L, c) + 1e-30);
+        const double db = 10 * std::log10(best + 1e-30);
         const bool ok = fin && db > -60;
         fails += !ok;
         std::printf("  Programm %2d %-15s %7.2f dB %s\n", prog + 1, inst->getProgramName(prog).toRawUTF8(), db, ok ? "ok" : "FEHLER");

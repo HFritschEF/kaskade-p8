@@ -17,7 +17,7 @@ d=ImageDraw.Draw(im)
 for i,(x,y) in enumerate(S.presets):
     paste(Image.open(O+('btn_preset_dn.png' if i==3 else 'btn_preset.png')),x,y)
 for k,(x,y,w,h,t) in S.buttons.items():
-    nm={'store':'wide','fact':'wide','oup':'oct','odn':'oct','panic':'top','pow':'top'}[k];paste(Image.open(O+f'btn_{nm}.png'),x,y)
+    nm={'store':'wide','fact':'wide','bdn':'wide','bup':'wide','oup':'oct','odn':'oct','panic':'top','pow':'top'}[k];paste(Image.open(O+f'btn_{nm}.png'),x,y)
 kx,ky,kw,kh=S.keys;ww=kw/S.WHITES;wi=0;blacks=[]
 wk=Image.open(O+'key_white.png');bk=Image.open(O+'key_black.png');wkd=Image.open(O+'key_white_dn.png')
 for n in range(S.LOW_NOTE,S.LOW_NOTE+S.NUM_KEYS):
@@ -32,7 +32,6 @@ lx,ly,lw,lh=S.lcd
 lc=Image.new('RGBA',(lw*SC,lh*SC));g=ImageDraw.Draw(lc)
 for yy in range(lh*SC): g.line([(0,yy),(lw*SC,yy)],fill=(int(51-25*yy/(lh*SC)),int(96-40*yy/(lh*SC)),int(230-60*yy/(lh*SC)),255))
 im.alpha_composite(lc,(lx*SC,ly*SC));im.alpha_composite(Image.open(O+'lcd_glass.png'),(lx*SC,ly*SC))
-im.convert('RGB').save('/home/claude/art/preview.png')
-im.convert('RGB').crop((0,0,1300,900)).save('/home/claude/art/prev_crop1.png')
-im.convert('RGB').crop((1600,100,2480,950)).save('/home/claude/art/prev_crop2.png')
-im.convert('RGB').crop((0,1100,1400,1640)).save('/home/claude/art/prev_crop3.png')
+im.convert('RGB').save('/tmp/preview.png')
+im.convert('RGB').crop((2300,100,3520,1200)).save('/tmp/prev_right.png')
+im.convert('RGB').crop((0,400,1300,1250)).save('/tmp/prev_left.png')

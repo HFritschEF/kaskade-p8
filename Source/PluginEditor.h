@@ -91,7 +91,7 @@ private:
     juce::OwnedArray<PadButton> sels, togs, presets;
     juce::OwnedArray<juce::ButtonParameterAttachment> togAtt;
     juce::Array<int> selIndex, selShown;
-    std::unique_ptr<PadButton> store, fact, oup, odn, panic;
+    std::unique_ptr<PadButton> store, fact, oup, odn, panic, bdn, bup;
     Lcd lcd;
     Wheel bendWheel, modWheel;
     Keys keys;
