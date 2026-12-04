@@ -1,0 +1,80 @@
+name: Build macOS (VST3 + Standalone)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfigurieren (Universal arm64 + x86_64, macOS 11.0)
+        run: |
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DKASKADE_TESTS=ON
+
+      - name: Bauen
+        run: |
+          cmake --build build --config Release \
+            --target KaskadeP8_VST3 KaskadeP8_Standalone KaskadeTest KaskadeHostTest -- -quiet
+
+      - name: Ad-hoc signieren
+        run: |
+          ART="build/KaskadeP8_artefacts/Release"
+          codesign --force --deep --sign - "$ART/VST3/Kaskade P8.vst3"
+          codesign --force --deep --sign - "$ART/Standalone/Kaskade P8.app"
+          codesign --verify --deep --strict --verbose=2 "$ART/VST3/Kaskade P8.vst3"
+
+      - name: Architekturen und minos prüfen
+        run: |
+          BIN="build/KaskadeP8_artefacts/Release/VST3/Kaskade P8.vst3/Contents/MacOS/Kaskade P8"
+          lipo -info "$BIN"
+          for a in arm64 x86_64; do
+            echo "--- $a"
+            vtool -arch $a -show-build "$BIN" | grep -E "platform|minos|sdk"
+          done
+          MINOS=$(vtool -arch arm64 -show-build "$BIN" | awk '/minos/{print $2}')
+          echo "minos = $MINOS"
+          [ "$MINOS" = "11.0" ] || { echo "FEHLER: minos ist $MINOS statt 11.0"; exit 1; }
+
+      - name: "Test: Engine, Presets, Zustand, Oberfläche"
+        run: |
+          mkdir -p shots
+          "$(find build -name KaskadeTest -type f -perm -u+x | head -1)" "$PWD/shots"
+
+      - name: "Test: VST3 in einem Host laden"
+        run: |
+          "$(find build -name KaskadeHostTest -type f -perm -u+x | head -1)" "build/KaskadeP8_artefacts/Release/VST3/Kaskade P8.vst3"
+
+      - name: Zippen (ditto, Rechte bleiben erhalten)
+        run: |
+          ART="build/KaskadeP8_artefacts/Release"
+          mkdir -p dist
+          ditto -c -k --keepParent "$ART/VST3/Kaskade P8.vst3" "dist/Kaskade-P8-VST3.zip"
+          ditto -c -k --keepParent "$ART/Standalone/Kaskade P8.app" "dist/Kaskade-P8-Standalone.zip"
+          cp INSTALL.md shots/editor_1.0.png dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kaskade-P8-macOS
+          path: dist/
+
+      - name: "Test: pluginval (Strenge 8)"
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 \
+            --validate "build/KaskadeP8_artefacts/Release/VST3/Kaskade P8.vst3"
+
+      - name: Release (bei Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

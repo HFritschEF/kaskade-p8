@@ -1,4 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
+
+# Mindest-macOS 11.0 – muss VOR project() stehen, sonst gilt der Wert nicht für alle Ziele
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Mindest-macOS")
+if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal Binary")
+endif()
+
 project(KaskadeP8 VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -15,20 +22,17 @@ else()
 endif()
 
 set(KASKADE_FORMATS VST3)
-if(APPLE)
-    list(APPEND KASKADE_FORMATS AU)
-endif()
 option(KASKADE_STANDALONE "Standalone-App mitbauen" ON)
 if(KASKADE_STANDALONE)
     list(APPEND KASKADE_FORMATS Standalone)
 endif()
 
 juce_add_plugin(KaskadeP8
-    COMPANY_NAME "Kaskade"
+    COMPANY_NAME "Kontakte"
     COMPANY_WEBSITE ""
-    BUNDLE_ID "de.kaskade.p8"
-    PLUGIN_MANUFACTURER_CODE Kskd
-    PLUGIN_CODE Ksp8
+    BUNDLE_ID "de.kontakte.kaskadep8"
+    PLUGIN_MANUFACTURER_CODE Ktk7
+    PLUGIN_CODE Kp8s
     PRODUCT_NAME "Kaskade P8"
     DESCRIPTION "Polyphonic ladder synthesizer"
     IS_SYNTH TRUE
@@ -38,7 +42,6 @@ juce_add_plugin(KaskadeP8
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument Synth
-    AU_MAIN_TYPE kAudioUnitType_MusicDevice
     FORMATS ${KASKADE_FORMATS})
 
 file(GLOB KASKADE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/Resources/*.png

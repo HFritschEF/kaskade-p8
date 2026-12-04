@@ -143,7 +143,7 @@ const juce::String KaskadeProcessor::getProgramName(int index) {
 }
 
 juce::File KaskadeProcessor::slotFile() const {
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Kaskade").getChildFile("UserSlots.xml");
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Kontakte").getChildFile("Kaskade P8").getChildFile("UserSlots.xml");
 }
 bool KaskadeProcessor::hasUserSlot(int i) const { return slots.getChildWithProperty("index", i).isValid(); }
 
