@@ -42,6 +42,22 @@ int main(int argc, char** argv) {
     inst->setCurrentProgram(0); inst->setStateInformation(st.getData(), (int) st.getSize());
     for (auto* p : params) if (p->getName(64).contains("Cutoff")) std::printf("Cutoff nach State-Restore: %s\n", p->getCurrentValueAsText().toRawUTF8());
     std::printf("State-Größe: %d Bytes\n", (int) st.getSize());
+    { // wie pluginval „Plugin state restoration“: Zufallswerte setzen, speichern, verstellen, laden, vergleichen
+        juce::Random r(42); int bad = 0; std::vector<float> orig;
+        for (auto* p : params) { p->setValue(r.nextFloat()); }
+        for (auto* p : params) { float v = p->getValue(); const int n = p->getNumSteps();
+            if (p->isDiscrete() && n > 1 && n < 1000) v = std::round(v * (n - 1)) / (float) (n - 1);   // so speichert das Plugin stufige Werte
+            orig.push_back(v); }
+        juce::MemoryBlock s2; inst->getStateInformation(s2);
+        for (auto* p : params) p->setValue(r.nextFloat());
+        inst->setStateInformation(s2.getData(), (int) s2.getSize());
+        for (size_t i = 0; i < params.size(); ++i) {
+            auto* p = params[(int) i];
+            if (!p->isAutomatable() || p->getName(64).startsWith("MIDI CC")) continue;
+            if (std::abs(p->getValue() - orig[i]) > .1f) { ++bad; if (bad <= 5) std::printf("  nicht wiederhergestellt: %s (%.3f statt %.3f, Stufen %d)\n", p->getName(64).toRawUTF8(), p->getValue(), orig[i], p->getNumSteps()); }
+        }
+        std::printf("State-Wiederherstellung (pluginval-Methode): %d Fehler\n", bad); fails += bad;
+    }
     inst->releaseResources();
     inst.reset();
     std::printf(fails ? "ERGEBNIS: %d Fehler\n" : "ERGEBNIS: alles ok\n", fails);

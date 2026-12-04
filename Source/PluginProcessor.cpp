@@ -28,7 +28,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout KaskadeProcessor::makeLayout
             int di = 0; for (size_t i = 0; i < d.vals.size(); ++i) if (std::abs(d.vals[i] - def) < 1e-6) di = (int) i;
             layout.add(std::make_unique<juce::AudioParameterChoice>(pid, fullName(d), opts, di));
         } else {
-            layout.add(std::make_unique<juce::AudioParameterBool>(pid, fullName(d), d.def > .5));
+            // Schalter als zweistufige Auswahl: stellt jeden Normwert exakt wieder her (pluginval „state restoration“)
+            layout.add(std::make_unique<juce::AudioParameterChoice>(pid, fullName(d), juce::StringArray { "Off", "On" }, d.def > .5 ? 1 : 0));
         }
     }
     return layout;
