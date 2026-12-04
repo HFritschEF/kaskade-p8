@@ -116,6 +116,12 @@ for (sid, x, y, opts, label) in S.sels:
 for (tid, x, y, label) in S.togs:
     d.text(((x + 25) * SC, y * SC), label, font=lab, fill=235, anchor='lm')
     da.rounded_rectangle([(x - 18) * SC, (y - 11) * SC, (x + 20) * SC, (y + 15) * SC], radius=4 * SC, fill=200)
+for (px, py) in S.targets:
+    bw, bh = S.TB
+    da.rounded_rectangle([(px - bw / 2) * SC, (py - bh / 2 + 1) * SC, (px + bw / 2 + 1) * SC, (py + bh / 2 + 4) * SC], radius=4 * SC, fill=210)
+ctext(175, 329, 'Edit voice', small)
+for (px, py) in S.targets[1:]:
+    leds.append((px, S.TGT_LED_Y))
 for (px, py) in S.presets:
     bw, bh = S.PB
     da.rounded_rectangle([(px - bw / 2) * SC, (py - bh / 2 + 1) * SC, (px + bw / 2 + 1) * SC, (py + bh / 2 + 4) * SC], radius=4 * SC, fill=210)
@@ -308,7 +314,7 @@ def pad(w, h, pressed=False, led=False):
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGBA').resize((W2 // N, H2 // N), Image.LANCZOS)
 
 
-pads = {'preset': S.PB, 'sel': (24, 24), 'tog': (36, 24), 'wide': (100, 24), 'oct': (38, 30), 'top': (78, 30)}
+pads = {'preset': S.PB, 'sel': (24, 24), 'tog': (36, 24), 'wide': (100, 24), 'oct': (38, 30), 'top': (78, 30), 'tgt': S.TB, 'small': (52, 24)}
 for name, (w, h) in pads.items():
     save(pad(w, h, False, name == 'tog'), f'btn_{name}.png')
     save(pad(w, h, True, name == 'tog'), f'btn_{name}_dn.png')

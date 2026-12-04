@@ -35,6 +35,7 @@ button{all:unset;cursor:pointer}
 .led.on{opacity:1}
 .pb .led{left:41px;top:6px;width:22px;height:22px;margin:-11px 0 0 -11px}
 .tg .led{left:50%;top:50%}
+.tb .led{left:50%;top:-7px}
 .bt .led{left:14px;top:50%;width:24px;height:24px;margin:-12px 0 0 -12px}
 .lcd{position:absolute;overflow:hidden;background:linear-gradient(#3463ea,#1c3aab);font-family:'Share Tech Mono',monospace;color:#f2f5ff;padding:10px 12px 8px;line-height:1.2;text-shadow:0 0 6px rgba(200,220,255,.35)}
 .lcd .x{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -51,6 +52,28 @@ button{all:unset;cursor:pointer}
 .keys{position:absolute;touch-action:none}
 .keys img{position:absolute;pointer-events:none}
 .keys .hit{position:absolute}
+.tb span{font-size:13px}
+.tb.on>span{color:#ff8a66;text-shadow:0 0 6px rgba(255,70,40,.7)}
+.br{position:absolute;z-index:20;display:none;grid-template-columns:210px 1fr;grid-template-rows:52px 1fr;border-radius:10px;overflow:hidden;
+ background:linear-gradient(#141518f2,#0d0e10f7);box-shadow:0 0 0 1px #3a3a3c,0 20px 50px rgba(0,0,0,.7);font:500 16px 'Roboto Condensed',sans-serif;color:#e8e4dc}
+.br.open{display:grid}
+.br [hidden]{display:none!important}
+.br header{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:0 14px;background:linear-gradient(#2a4fc9,#1a3290);color:#f2f5ff}
+.br header b{font:600 19px 'Roboto Condensed',sans-serif;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.br header input{all:unset;background:#0c1d55;border-radius:4px;padding:4px 8px;width:260px;font:500 17px 'Share Tech Mono',monospace;color:#fff;box-shadow:inset 0 0 0 1px #6a8bff}
+.br .hb{padding:5px 12px;border-radius:4px;background:#0c1d55;box-shadow:inset 0 0 0 1px #6a8bff;font-weight:600;white-space:nowrap}
+.br .hb:hover{background:#163188}.br .hb:focus-visible{outline:2px solid #fff}
+.br nav{display:flex;flex-direction:column;padding:6px 0;border-right:1px solid #2c2c2e;overflow:auto}
+.br nav button{padding:7px 16px;display:flex;justify-content:space-between;font-size:17px;color:#c9c4ba}
+.br nav button small{color:#7d786f;font-size:14px}
+.br nav button:hover{background:#1f2024}.br nav button.on{background:#2a2b30;color:#fff;box-shadow:inset 3px 0 0 #ff5a36}
+.br .list{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:39px;grid-auto-flow:column;grid-template-rows:repeat(10,39px);gap:2px 10px;padding:8px 12px;overflow:auto;align-content:start}
+.br .list button{display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:4px;font-size:17px;color:#ddd8ce;white-space:nowrap;overflow:hidden}
+.br .list button i{font:13px 'Share Tech Mono',monospace;color:#77726a;font-style:normal;min-width:20px}
+.br .list button:hover{background:#1f2024}.br .list button.on{background:#ff5a36;color:#1a0a05}.br .list button.on i{color:#5a1d0e}
+.br .list button:focus-visible,.br nav button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.br .list .del{margin-left:auto;color:#8b867d;padding:0 4px}.br .list button.on .del{color:#5a1d0e}
+.br .empty{grid-column:1/-1;color:#8b867d;padding:10px}
 .help{max-width:1500px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 32px;font-size:16px}
 .help h2{font:600 21px/1.2 'Roboto Condensed',sans-serif;margin:0 0 4px}
 .help p{margin:0;max-width:62ch}
@@ -66,7 +89,8 @@ kbd{font:14px 'Share Tech Mono',monospace;padding:0 4px;border-radius:3px;backgr
 </div>
 <section class="band help">
  <div><h2>Spielen</h2><p>Tasten anklicken oder berühren – je weiter unten auf der Taste, desto stärker der Anschlag. Computertastatur: <kbd>A</kbd>–<kbd>Ä</kbd> spielt, <kbd>W E T Z U O P</kbd> die schwarzen Tasten, <kbd>Y</kbd>/<kbd>X</kbd> Oktave. MIDI-Keyboards gehen hier nicht: Der Artifact-Viewer blockiert MIDI. Dafür gibt es das Plugin.</p></div>
- <div><h2>Presets</h2><p>10 Bänke mit je 10 Klängen: Bass, Lead, Pad, Keys, Brass, Strings, Pluck, Arp, Poly Mod, Atmos. „Bank −/+“ wechselt die Bank, die Tasten 1–10 wählen den Klang. Alle Presets sind auf gleiche Lautheit eingemessen. „Store“ speichert den Klang auf dem gewählten Platz in diesem Browser, „Factory“ stellt ihn wieder her.</p></div>
+ <div><h2>Presets</h2><p>130 Klänge in 10 Kategorien (Pad 30, Keys 20, sonst je 10), alle auf gleiche Lautheit eingemessen. <kbd>◀ ▶</kbd> blättert durch alle, „Browse“ zeigt Kategorien links und Namen rechts – ein Klick lädt sofort. „Store“ speichert unter einem Namen in die Kategorie User; dort löscht ✕ einen Eintrag.</p></div>
+ <div><h2>Multi-Modus</h2><p>Wie beim Analog Four: Voices auf „Multi“, dann spielt jede Stimme ihr eigenes Programm – Noten wandern reihum über 4, 5 oder 6 Stimmen („Multi“-Taster). „Edit voice“ 1–6 wählt, welche Stimme die Regler verändern, „All“ wirkt auf alle. Ein Preset aus dem Browser landet in der gewählten Stimme. Copy/Paste kopiert eine Stimme auf eine andere oder auf alle. Die LEDs über 1–6 zeigen, welche Stimme gerade klingt.</p></div>
  <div><h2>Moog trifft Prophet</h2><p>Moog-Kern: Transistor-Ladder mit 6–24 dB, Multidrive, Mixer-Feedback, zwei Mod-Busse. Prophet-Seite: Poly Mod (Filterhüllkurve und Oszillator 2 auf Freq A, Shape A, Ladder, Hochpass – bei Hard-Sync zieht Freq den synchronisierten Oszillator), resonanter 2-Pol-Hochpass, Osc 2 Low Freq / Key Track, Slop, Pan Spread, Stereo-Distortion, zwei Effekte (Chorus, Phaser, Flanger | Delay, Room, Hall) und Arpeggiator.</p></div>
 </section>
 <script>
@@ -74,8 +98,8 @@ kbd{font:14px 'Share Tech Mono',monospace;padding:0 4px;border-radius:3px;backgr
 /* ===================== DSP ENGINE ===================== */
 /*ENGINE*/
 const WRAP=`
-class KP extends AudioWorkletProcessor{constructor(o){super();this.e=new Engine(sampleRate,o.processorOptions.p);this.port.onmessage=m=>this.e.msg(m.data)}
-process(i,o){const c=o[0];if(c&&c[0])this.e.render(c[0],c[1]||c[0],c[0].length);return true}}
+class KP extends AudioWorkletProcessor{constructor(o){super();this.e=new Engine(sampleRate,o.processorOptions.p,o.processorOptions.ly);this.c=0;this.m=-1;this.port.onmessage=m=>this.e.msg(m.data)}
+process(i,o){const c=o[0];if(c&&c[0])this.e.render(c[0],c[1]||c[0],c[0].length);if(++this.c>=12){this.c=0;const m=this.e.activeMask();if(m!==this.m){this.m=m;this.port.postMessage(m)}}return true}}
 registerProcessor('kaskade',KP);`;
 const L=/*SPEC*/;
 
@@ -109,10 +133,11 @@ for(const k of L.knobs){const D=L.KS[k.s];html+=`<div class="a kn" data-p="${k.i
 for(const s of L.sels){const y0=s.y-(s.n-1)*L.LED_DY/2;html+=`<button class="sl" data-p="${s.id}" aria-label="${SEC[s.id]} ${PS[s.id].l}" style="${px(s.x-12,s.y-12,24,24)}"><img class="pad" src="${A}btn_sel.png" alt=""></button>`;
  for(let i=0;i<s.n;i++)html+=`<img class="led" data-l="${s.id}" data-i="${i}" src="${A}led_on.png" alt="" style="left:${s.x+21}px;top:${y0+i*L.LED_DY}px">`}
 for(const t of L.togs)html+=`<button class="tg" data-p="${t.id}" aria-label="${SEC[t.id]} ${PS[t.id].l}" aria-pressed="false" style="${px(t.x-18,t.y-12,36,24)}"><img class="pad" src="${A}btn_tog.png" alt=""><img class="led" src="${A}led_on.png" alt=""></button>`;
-L.presets.forEach(([x,y],i)=>{const[w,h]=L.PB;html+=`<button class="pb" data-i="${i}" aria-label="Preset ${i+1}" style="${px(x-w/2,y-h/2,w,h)}"><img class="pad" src="${A}btn_preset.png" alt=""><span>${i+1}</span><img class="led" src="${A}led_on.png" alt=""></button>`});
-const BIMG={store:'wide',fact:'wide',bdn:'wide',bup:'wide',oup:'oct',odn:'oct',panic:'top',pow:'top'},BTXT={store:'Store',fact:'Factory',bdn:'Bank −',bup:'Bank +',oup:'+',odn:'−',panic:'Panic',pow:'Power'};
+L.targets.forEach(([x,y],i)=>{const[w,h]=L.TB;html+=`<button class="pb tb" data-t="${i-1}" aria-label="${i?'Stimme '+i+' bearbeiten':'Alle Stimmen bearbeiten'}" aria-pressed="false" style="${px(x-w/2,y-h/2,w,h)}"><img class="pad" src="${A}btn_tgt.png" alt=""><span>${i?i:'All'}</span>${i?`<img class="led" src="${A}led_on.png" alt="">`:''}</button>`});
+const BIMG={prev:'preset',next:'preset',browse:'wide',copy:'small',paste:'small',store:'small',oup:'oct',odn:'oct',panic:'top',pow:'top'},BTXT={prev:'◀',next:'▶',browse:'Browse',copy:'Copy',paste:'Paste',store:'Store',oup:'+',odn:'−',panic:'Panic',pow:'Power'};
 for(const id in L.buttons){const[x,y,w,h]=L.buttons[id];html+=`<button class="bt" id="${id}" style="${px(x-w/2,y-h/2,w,h)}"><img class="pad" src="${A}btn_${BIMG[id]}.png" alt="">${id==='pow'?`<img class="led" src="${A}led_on.png" alt="">`:''}<span${id==='pow'?' style="margin-left:14px"':''}>${BTXT[id]}</span></button>`}
 {const[x,y,w,h]=L.lcd;html+=`<div class="lcd" style="${px(x,y,w,h)}"><div class="x" id="pn">01 Init</div><div class="y" id="pl">Power drücken oder Taste spielen</div><div class="z" id="pv">&nbsp;</div><canvas id="scope"></canvas><div class="w" id="stat">Audio aus</div><img src="${A}lcd_glass.png" alt=""></div>`}
+{const[x,y,w,h]=L.browser;html+=`<div class="br" id="br" role="dialog" aria-label="Preset-Browser" style="${px(x,y,w,h)}"><header><b id="brt">Presets</b><input id="brn" maxlength="24" aria-label="Name" hidden><button class="hb" id="brs" hidden>Speichern</button><button class="hb" id="brc">Schließen</button></header><nav id="brcat"></nav><div class="list" id="brl"></div></div>`}
 html+=`<div class="st" id="midi" style="left:1340px;top:36px;width:200px">MIDI: –</div><div class="oct" id="oct" style="left:142px;top:680px;width:40px">0</div>`;
 for(const id in L.wheels){const[x,y,w,h]=L.wheels[id];html+=`<div class="whl" id="${id}" tabindex="0" aria-label="${id==='wb'?'Pitch bend':'Mod wheel'}" style="${px(x,y,w,h)}"><img class="rg" src="${A}wheel_ridges.png" alt="" style="height:${h*3}px"><i class="mk"></i><img src="${A}wheel_shade.png" alt="" style="top:0;height:100%"></div>`}
 {const[kx,ky,kw,kh]=L.keys,ww=kw/L.WHITES;let wi=0,wk='',bk='';
@@ -128,31 +153,81 @@ const scaleIt=()=>{const w=wrap.clientWidth,s=Math.max(.5,Math.min(1.3,w/L.W));s
 new ResizeObserver(scaleIt).observe(wrap);scaleIt();
 
 /* ===================== ZUSTAND ===================== */
-let cur={...D},bank=0,sel=0,edited=false,slots={};
-try{slots=JSON.parse(localStorage.getItem('kaskade-slots-v3')||'{}')||{}}catch(e){slots={}}
-try{const g=JSON.parse(localStorage.getItem('kaskade-global')||'{}');for(const k of GLOBAL)if(g[k]!==undefined)cur[k]=g[k]}catch(e){}
-const saveGlobal=()=>{try{const g={};for(const k of GLOBAL)g[k]=cur[k];localStorage.setItem('kaskade-global',JSON.stringify(g))}catch(e){}};
-const slotKey=()=>bank+'-'+sel;
-const saveSlots=()=>{try{localStorage.setItem('kaskade-slots-v3',JSON.stringify(slots))}catch(e){}};
+// g: Werte für das ganze Instrument, layers[0..5]: Stimmen-Programme (im Multi-Modus spielt Stimme n ihr eigenes),
+// target: -1 = Bearbeitung wirkt auf alle Stimmen, 0..5 = nur auf diese Stimme. cur ist die angezeigte Sicht darauf.
+const LKS=new Set(Engine.LK);
+let g={...D},layers=[0,1,2,3,4,5].map(()=>({...D})),target=-1,clip=null,edited=false,pos=0,names=Array(6).fill(''),progName='',mask=0;
+let cur={...D};
+let user=[];
+try{user=JSON.parse(localStorage.getItem('kaskade-user-v4')||'[]')||[]}catch(e){user=[]}
+try{const o=JSON.parse(localStorage.getItem('kaskade-global')||'{}');for(const k of GLOBAL)if(o[k]!==undefined)g[k]=o[k]}catch(e){}
+const saveGlobal=()=>{try{const o={};for(const k of GLOBAL)o[k]=g[k];localStorage.setItem('kaskade-global',JSON.stringify(o))}catch(e){}};
+const saveUser=()=>{try{localStorage.setItem('kaskade-user-v4',JSON.stringify(user))}catch(e){}};
+// flache Liste aller Presets: Werk (Kategorie für Kategorie), dann eigene
+const FLAT=[];LIB.forEach((c,ci)=>c.presets.forEach((p,pi)=>FLAT.push({cat:ci,i:pi,name:p.name,v:p.v})));
+const allList=()=>FLAT.concat(user.map((u,i)=>({cat:LIB.length,i,name:u.name,u})));
+const view=()=>{const ly=layers[target<0?0:target];cur={...g};for(const k of LKS)cur[k]=ly[k]};
 let ctx=null,node=null,an=null,send=null,q=[];
-const post=m=>{if(send)send(m);else if(m.t!=='p'&&m.t!=='all'&&q.length<64)q.push(m)};
+const post=m=>{if(send)send(m);else if(m.t!=='p'&&m.t!=='all'&&m.t!=='layer'&&q.length<64)q.push(m)};
 const refresh=id=>{const s=PS[id],v=cur[id];
- if(s.t==='k'){const el=stage.querySelector(`.kn[data-p="${id}"]`);const n=Math.max(0,Math.min(1,toN(s,v)));el.firstElementChild.style.transform=`rotate(${-135+270*n}deg)`;el.setAttribute('aria-valuenow',n.toFixed(3));el.setAttribute('aria-valuetext',s.f(v))}
- else if(s.t==='s'){const i=s.vals.indexOf(v);stage.querySelectorAll(`.led[data-l="${id}"]`).forEach(l=>l.classList.toggle('on',+l.dataset.i===i));stage.querySelector(`.sl[data-p="${id}"]`).setAttribute('aria-description',s.o[i]||'')}
- else{const el=stage.querySelector(`.tg[data-p="${id}"]`);el.setAttribute('aria-pressed',v?'true':'false');el.querySelector('.led').classList.toggle('on',!!v)}};
-const showName=()=>{const c=LIB[bank];$('#pn').textContent=c.name+' '+String(sel+1).padStart(2,'0')+' '+c.presets[sel].name+(slots[slotKey()]?' ·U':'')+(edited?' *':'')};
-const showParam=id=>{$('#pl').textContent=(SEC[id]?SEC[id]+' › ':'')+PS[id].l;$('#pv').textContent=fmt(id,cur[id])};
-const setVal=(id,v,quiet)=>{cur[id]=v;refresh(id);post({t:'p',k:id,v});
- if(id==='os')statLine();if(GLOBAL.includes(id))saveGlobal();else if(!quiet&&!edited){edited=true;showName()}if(!quiet)showParam(id)};
+ if(s.t==='k'){const el=stage.querySelector(`.kn[data-p="${id}"]`);if(!el)return;const n=Math.max(0,Math.min(1,toN(s,v)));el.firstElementChild.style.transform=`rotate(${-135+270*n}deg)`;el.setAttribute('aria-valuenow',n.toFixed(3));el.setAttribute('aria-valuetext',s.f(v))}
+ else if(s.t==='s'){const i=s.vals.indexOf(v);stage.querySelectorAll(`.led[data-l="${id}"]`).forEach(l=>l.classList.toggle('on',+l.dataset.i===i));const b=stage.querySelector(`.sl[data-p="${id}"]`);if(b)b.setAttribute('aria-description',s.o[i]||'')}
+ else{const el=stage.querySelector(`.tg[data-p="${id}"]`);if(!el)return;el.setAttribute('aria-pressed',v?'true':'false');el.querySelector('.led').classList.toggle('on',!!v)}};
+const refreshAll=()=>{for(const k in PS)refresh(k)};
+const showName=()=>{const t=target<0?progName:names[target]||progName;$('#pn').textContent=(target<0?'':'V'+(target+1)+' ')+t+(edited?' *':'')};
+const showParam=id=>{$('#pl').textContent=(SEC[id]?SEC[id]+' › ':'')+PS[id].l+(LKS.has(id)&&g.mode===3?(target<0?' · alle':' · V'+(target+1)):'');$('#pv').textContent=fmt(id,cur[id])};
+const msg=(a,b)=>{$('#pl').textContent=a;$('#pv').textContent=b||' '};
+const setVal=(id,v,quiet)=>{cur[id]=v;refresh(id);
+ if(LKS.has(id)){if(target<0){for(const L of layers)L[id]=v;post({t:'p',k:id,v,l:-1})}else{layers[target][id]=v;post({t:'p',k:id,v,l:target})}}
+ else{g[id]=v;post({t:'p',k:id,v})}
+ if(id==='os')statLine();if(id==='mode'&&v!==3&&target>=0)setTarget(-1);
+ if(GLOBAL.includes(id))saveGlobal();else if(!quiet&&!edited){edited=true;showName()}if(!quiet)showParam(id)};
 const setN=(id,n)=>{const s=PS[id];n=Math.max(0,Math.min(1,n));let v=toV(s,n);if(id==='o2freq'&&Math.abs(v)<.04)v=0;setVal(id,v)};
-const load=i=>{sel=i;const pv=slots[slotKey()]||{...D,...LIB[bank].presets[i].v};for(const k in PS){if(GLOBAL.includes(k))continue;cur[k]=pv[k]!==undefined?pv[k]:D[k]}
- for(const k in PS)if(stage.querySelector(`[data-p="${k}"]`))refresh(k);post({t:'all',p:cur});edited=false;showName();
- stage.querySelectorAll('.pb').forEach(b=>b.querySelector('.led').classList.toggle('on',+b.dataset.i===i))};
-const setBank=d=>{bank=(bank+d+LIB.length)%LIB.length;load(0);$('#pl').textContent='Bank '+(bank+1)+' / '+LIB.length;$('#pv').textContent=LIB[bank].name};
+const tgtUI=()=>stage.querySelectorAll('.tb').forEach(b=>{const t=+b.dataset.t,on=t===target;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
+ const img=b.querySelector('img.pad');img.src=A+'btn_tgt'+(on?'_dn':'')+'.png';b.classList.toggle('down',on)});
+const setMask=m=>{mask=m;stage.querySelectorAll('.tb .led').forEach(l=>{const t=+l.parentNode.dataset.t;l.classList.toggle('on',g.mode===3&&!!(m>>t&1))})};
+const setTarget=t=>{if(t>=0&&g.mode!==3){g.mode=3;post({t:'p',k:'mode',v:3})}
+ target=t;view();refreshAll();tgtUI();showName();
+ if(t>=0)msg('Multi · Stimme '+(t+1),'Regler wirken nur auf Stimme '+(t+1));else msg(g.mode===3?'Multi · alle Stimmen':'Alle Stimmen')};
+const pick=(o,keys)=>{const r={};for(const k of keys)r[k]=o[k]!==undefined?o[k]:D[k];return r};
+const PATCH=Object.keys(PS).filter(k=>!GLOBAL.includes(k));
+// Preset laden – in die gewählte Stimme oder (bei "All") ins ganze Instrument
+const loadEntry=(e,k)=>{if(k!==undefined)pos=k;
+ if(target>=0){const src=e.u?e.u.ly[0]:e.v;layers[target]=pick({...D,...src},Engine.LK);names[target]=e.name;post({t:'layer',l:target,p:layers[target]})}
+ else{const multi=g.mode===3,mv=g.mvoices;
+  if(e.u){Object.assign(g,pick({...D,...e.u.g},PATCH));layers=e.u.ly.map(l=>pick({...D,...l},Engine.LK));while(layers.length<6)layers.push({...layers[0]});names=e.u.names?e.u.names.slice():Array(6).fill(e.name)}
+  else{Object.assign(g,pick({...D,...e.v},PATCH));layers=[0,1,2,3,4,5].map(()=>pick({...D,...e.v},Engine.LK));names=Array(6).fill(e.name)}
+  if(multi&&!e.u){g.mode=3;g.mvoices=mv}
+  progName=e.name;post({t:'all',p:g,ly:layers})}
+ edited=false;view();refreshAll();showName();setMask(mask);brSync()};
+const step=d=>{const L=allList();pos=(pos+d+L.length)%L.length;loadEntry(L[pos]);const e=L[pos];msg(e.cat<LIB.length?LIB[e.cat].name+' '+(e.i+1)+' / '+LIB[e.cat].presets.length:'User',e.name)};
+
+/* ===================== BROWSER ===================== */
+const br=$('#br');let brCat=0,brMode='load';
+const brSync=()=>{if(!br.classList.contains('open'))return;const L=allList(),here=L[pos];
+ $('#brt').textContent=brMode==='store'?'Speichern als':'Laden in: '+(target<0?(g.mode===3?'alle Stimmen':'Instrument'):'Stimme '+(target+1));
+ $('#brn').hidden=$('#brs').hidden=brMode!=='store';
+ $('#brcat').innerHTML=LIB.map((c,i)=>`<button data-c="${i}" class="${i===brCat?'on':''}">${c.name}<small>${c.presets.length}</small></button>`).join('')+`<button data-c="${LIB.length}" class="${brCat===LIB.length?'on':''}">User<small>${user.length}</small></button>`;
+ const items=L.map((e,k)=>({e,k})).filter(x=>x.e.cat===brCat);
+ $('#brl').innerHTML=items.length?items.map(({e,k})=>`<button data-k="${k}" class="${k===pos?'on':''}"><i>${String(e.i+1).padStart(2,'0')}</i>${e.name.replace(/[<&]/g,c=>c==='<'?'&lt;':'&amp;')}${e.u?'<span class="del" data-d="'+e.i+'" title="Löschen">✕</span>':''}</button>`).join(''):'<div class="empty">Noch keine eigenen Presets – „Store“ speichert den aktuellen Klang hier.</div>'};
+const brOpen=mode=>{brMode=mode;const L=allList();brCat=mode==='store'?LIB.length:(L[pos]?L[pos].cat:0);br.classList.add('open');brSync();
+ if(mode==='store'){const n=$('#brn');n.value=(target<0?progName:names[target])||'Mein Klang';n.focus();n.select()}else{const on=$('#brl .on')||$('#brl button');on&&on.focus()}};
+const brClose=()=>{br.classList.remove('open');$('#browse').focus()};
+const store=()=>{const name=($('#brn').value||'').trim().slice(0,24)||'Mein Klang';
+ const o={name,g:pick(g,PATCH),ly:layers.map(l=>pick(l,Engine.LK)),names:names.slice()};const ex=user.findIndex(u=>u.name===name);
+ if(ex>=0)user[ex]=o;else user.push(o);saveUser();progName=name;edited=false;pos=FLAT.length+(ex>=0?ex:user.length-1);brMode='load';brSync();showName();msg('Gespeichert',name)};
+br.addEventListener('click',e=>{e.stopPropagation();
+ const d=e.target.closest('.del');if(d){const i=+d.dataset.d,nm=user[i].name;user.splice(i,1);saveUser();if(pos>=FLAT.length)pos=0;brSync();msg('Gelöscht',nm);return}
+ const c=e.target.closest('nav button');if(c){brCat=+c.dataset.c;brMode=brMode==='store'?'store':'load';brSync();return}
+ const it=e.target.closest('.list button');if(it){const k=+it.dataset.k;loadEntry(allList()[k],k);msg('Geladen'+(target>=0?' in V'+(target+1):''),allList()[k].name);return}
+ if(e.target.id==='brc')brClose();else if(e.target.id==='brs')store()});
+br.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();brClose()}else if(e.key==='Enter'&&e.target.id==='brn'){e.preventDefault();store()}});
+br.addEventListener('keyup',e=>e.stopPropagation());
+br.addEventListener('pointerdown',e=>e.stopPropagation());
 
 /* ===================== AUDIO ===================== */
 let engineName='';
-const statLine=()=>{$('#stat').textContent=!ctx?'Audio aus':`${ctx.state==='running'?(engineName==='Fallback'?'Fallback':'Läuft'):'Pause'} · ${cur.os}× OS · ${Math.round(ctx.sampleRate/100)/10} kHz`};
+const statLine=()=>{$('#stat').textContent=!ctx?'Audio aus':`${ctx.state==='running'?(engineName==='Fallback'?'Fallback':'Läuft'):'Pause'} · ${g.os}× OS · ${Math.round(ctx.sampleRate/100)/10} kHz`};
 const setPow=()=>{$('#pow .led').classList.toggle('on',!!ctx&&ctx.state==='running');statLine()};
 async function init(){
  ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
@@ -161,11 +236,11 @@ async function init(){
  try{
   const url=URL.createObjectURL(new Blob([Engine.toString()+WRAP],{type:'application/javascript'}));
   await ctx.audioWorklet.addModule(url);
-  node=new AudioWorkletNode(ctx,'kaskade',{numberOfInputs:0,outputChannelCount:[2],processorOptions:{p:cur}});
-  send=m=>node.port.postMessage(m);engineName='AudioWorklet';
+  node=new AudioWorkletNode(ctx,'kaskade',{numberOfInputs:0,outputChannelCount:[2],processorOptions:{p:g,ly:layers}});
+  node.port.onmessage=e=>setMask(e.data);send=m=>node.port.postMessage(m);engineName='AudioWorklet';
  }catch(e){
-  if(cur.os>2){cur.os=2;refresh('os')}
-  const eng=new Engine(ctx.sampleRate,{...cur});node=ctx.createScriptProcessor(2048,0,2);
+  if(g.os>2){g.os=cur.os=2;refresh('os')}
+  const eng=new Engine(ctx.sampleRate,{...g},layers);setInterval(()=>setMask(eng.activeMask()),100);node=ctx.createScriptProcessor(2048,0,2);
   node.onaudioprocess=ev=>{const b=ev.outputBuffer;eng.render(b.getChannelData(0),b.getChannelData(1),b.length)};
   send=m=>eng.msg(m);engineName='Fallback';
  }
@@ -195,11 +270,15 @@ stage.addEventListener('focusin',e=>{const k=e.target.closest('[data-p]');if(k)s
 stage.addEventListener('click',e=>{
  const sb=e.target.closest('.sl');if(sb){const id=sb.dataset.p,s=PS[id],i=s.vals.indexOf(cur[id]);setVal(id,s.vals[(i+1)%s.vals.length]);return}
  const tg=e.target.closest('.tg');if(tg){setVal(tg.dataset.p,cur[tg.dataset.p]?0:1);return}
- const pb=e.target.closest('.pb');if(pb){load(+pb.dataset.i);$('#pl').textContent='Preset geladen';$('#pv').textContent=LIB[bank].presets[sel].name;return}
+ const tb=e.target.closest('.tb');if(tb){const t=+tb.dataset.t;setTarget(t===target&&t>=0?-1:t);return}
  const bt=e.target.closest('.bt');if(!bt)return;
- if(bt.id==='store'){const o={};for(const k in PS)if(!GLOBAL.includes(k))o[k]=cur[k];slots[slotKey()]=o;saveSlots();edited=false;showName();$('#pl').textContent='Gespeichert: '+LIB[bank].name+' '+(sel+1);$('#pv').textContent=' '}
- else if(bt.id==='fact'){delete slots[slotKey()];saveSlots();load(sel);$('#pl').textContent='Werksklang wiederhergestellt';$('#pv').textContent=LIB[bank].presets[sel].name}
- else if(bt.id==='bdn')setBank(-1);else if(bt.id==='bup')setBank(1);
+ if(bt.id==='prev')step(-1);else if(bt.id==='next')step(1);
+ else if(bt.id==='browse'){if(br.classList.contains('open'))brClose();else brOpen('load')}
+ else if(bt.id==='store')brOpen('store');
+ else if(bt.id==='copy'){clip={...layers[target<0?0:target]};msg('Kopiert',target<0?'Stimme 1':'Stimme '+(target+1))}
+ else if(bt.id==='paste'){if(!clip){msg('Erst Copy drücken');return}
+  if(target<0){layers=layers.map(()=>({...clip}));post({t:'all',p:g,ly:layers})}else{layers[target]={...clip};post({t:'layer',l:target,p:layers[target]})}
+  view();refreshAll();edited=true;showName();msg('Eingefügt',target<0?'in alle Stimmen':'in Stimme '+(target+1))}
  else if(bt.id==='oup')setOct(1);else if(bt.id==='odn')setOct(-1);
  else if(bt.id==='panic'){post({t:'panic'});lit.clear();keyImgs()}
  else if(bt.id==='pow'){if(!ctx)init();else if(ctx.state==='running')ctx.suspend().then(setPow);else ctx.resume().then(setPow)}});
@@ -224,7 +303,7 @@ const setOct=d=>{koct=Math.max(-2,Math.min(2,koct+d));$('#oct').textContent=(koc
 const KC={KeyA:0,KeyW:1,KeyS:2,KeyE:3,KeyD:4,KeyF:5,KeyT:6,KeyG:7,KeyY:8,KeyH:9,KeyU:10,KeyJ:11,KeyK:12,KeyO:13,KeyL:14,KeyP:15,Semicolon:16,Quote:17};
 let kbo=0;const down=new Map();
 addEventListener('keydown',e=>{if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;
- if(e.code==='KeyZ'){kbo=Math.max(-3,kbo-1);return}if(e.code==='KeyX'){kbo=Math.min(3,kbo+1);return}if(e.code==='Escape'){$('#panic').click();return}
+ if(e.code==='KeyZ'){kbo=Math.max(-3,kbo-1);return}if(e.code==='KeyX'){kbo=Math.min(3,kbo+1);return}if(e.code==='Escape'){if(br.classList.contains('open'))brClose();else $('#panic').click();return}
  if(e.code in KC&&!down.has(e.code)){const n=60+kbo*12+KC[e.code];down.set(e.code,n);noteOn(n,.8);e.preventDefault()}});
 addEventListener('keyup',e=>{const n=down.get(e.code);if(n!==undefined){down.delete(e.code);noteOff(n)}});
 addEventListener('blur',()=>{for(const n of down.values())noteOff(n);down.clear()});
@@ -259,7 +338,7 @@ const draw=()=>{requestAnimationFrame(draw);const w=cv.clientWidth,h=cv.clientHe
  else{cx.moveTo(0,h/2);cx.lineTo(w,h/2)}cx.stroke()};
 draw();
 
-load(0);for(const k of GLOBAL)refresh(k);statLine();
+loadEntry(FLAT[0],0);tgtUI();statLine();
 }
 </script>
 </body>

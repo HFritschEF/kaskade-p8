@@ -11,14 +11,14 @@ struct Assets {
     juce::Image panel, led, lcdGlass, ridges, wheelShade;
     juce::Image knobRot[4], knobLight[4];       // L, M, S, X
     juce::Image white, whiteDn, black, blackDn;
-    juce::Image btn[6], btnDn[6];               // preset, sel, tog, wide, oct, top
+    juce::Image btn[8], btnDn[8];               // preset, sel, tog, wide, oct, top, tgt, small
     juce::Typeface::Ptr label, mono;
     static int sizeIndex(char s) { return s == 'L' ? 0 : s == 'M' ? 1 : s == 'S' ? 2 : 3; }
 private:
     Assets();
 };
 
-enum BtnKind { BPreset, BSel, BTog, BWide, BOct, BTop };
+enum BtnKind { BPreset, BSel, BTog, BWide, BOct, BTop, BTgt, BSmall };
 
 class KnobLook : public juce::LookAndFeel_V4 {
 public:
@@ -29,7 +29,7 @@ class PadButton : public juce::Button {
 public:
     PadButton(BtnKind k, juce::String text = {}) : juce::Button(text), kind(k), txt(std::move(text)) {}
     void paintButton(juce::Graphics&, bool over, bool down) override;
-    bool led = false; bool showLed = false;
+    bool led = false; bool showLed = false; bool sticky = false;  // sticky: bleibt gedrückt (Bearbeitungsziel)
 private:
     BtnKind kind; juce::String txt;
 };
@@ -74,12 +74,41 @@ private:
     std::array<bool, 128> shown {};
 };
 
+// Preset-Browser: Kategorien links, Namen rechts; ein Klick lädt sofort ins Bearbeitungsziel.
+class Browser : public juce::Component {
+public:
+    explicit Browser(KaskadeProcessor&);
+    void open(bool storeMode);
+    void close();
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    bool keyPressed(const juce::KeyPress&) override;
+    std::function<void(const juce::String&, const juce::String&)> onMessage;
+    bool storing = false;
+private:
+    void store();
+    juce::Array<int> items() const;
+    juce::Rectangle<float> itemRect(int pos) const;
+    juce::Rectangle<float> catRect(int c) const { return { 0, 58.f + c * 36.f, 210, 34 }; }
+    juce::Rectangle<float> closeRect() const { return { getWidth() - 118.f, 11, 104, 30 }; }
+    juce::Rectangle<float> saveRect() const { return { getWidth() - 232.f, 11, 104, 30 }; }
+    int hitItem(juce::Point<float>) const;
+    KaskadeProcessor& proc;
+    juce::TextEditor name;
+    int cat = 0, colOffset = 0, hover = -1;
+};
+
 class Content : public juce::Component {
 public:
     explicit Content(KaskadeProcessor&);
     ~Content() override;
     void paint(juce::Graphics&) override;
     void tick();
+    void openBrowser(bool store) { browser.open(store); }
+    bool browserOpen() const { return browser.isVisible(); }
 private:
     void showParam(int index);
     int indexOf(const char* id) const;
@@ -88,14 +117,17 @@ private:
     juce::OwnedArray<juce::Slider> knobs;
     juce::OwnedArray<juce::SliderParameterAttachment> knobAtt;
     juce::Array<int> knobIndex;
-    juce::OwnedArray<PadButton> sels, togs, presets;
+    juce::OwnedArray<PadButton> sels, togs, targets;
     juce::OwnedArray<juce::ButtonParameterAttachment> togAtt;
     juce::Array<int> selIndex, selShown;
-    std::unique_ptr<PadButton> store, fact, oup, odn, panic, bdn, bup;
+    std::unique_ptr<PadButton> prev, next, browse, copy, paste, store, oup, odn, panic;
     Lcd lcd;
+    Browser browser;
+    void message(const juce::String& a, const juce::String& b) { lcd.line2 = a; lcd.line3 = b; lastParamShown = -1; }
+    int shownTarget = -2, shownMask = -1;
     Wheel bendWheel, modWheel;
     Keys keys;
-    int lastProgram = -1; bool lastEdited = false; int lastParamShown = -1; double lastParamValue = 0;
+    int lastParamShown = -1; double lastParamValue = 0;
     juce::Array<double> lastVals;
 };
 

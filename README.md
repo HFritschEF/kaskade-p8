@@ -1,6 +1,8 @@
 # Kaskade P8
 
-Hybrid-Synthesizer aus Moog-Kern und Prophet-Erweiterungen – als **VST3 + Standalone** (JUCE 8, Hersteller „Kontakte“) und als Web-Instrument. Beide nutzen denselben Klangerzeugungs-Algorithmus, dieselbe fotorealistische Frontplatte (49 Tasten) und dieselbe Bibliothek mit **100 Presets in 10 Bänken** (Bass, Lead, Pad, Keys, Brass, Strings, Pluck, Arp, Poly Mod, Atmos).
+Hybrid-Synthesizer aus Moog-Kern und Prophet-Erweiterungen – als **VST3 + Standalone** (JUCE 8, Hersteller „Kontakte“) und als Web-Instrument. Beide nutzen denselben Klangerzeugungs-Algorithmus, dieselbe fotorealistische Frontplatte (49 Tasten) und dieselbe Bibliothek mit **130 Presets in 10 Kategorien** (Bass, Lead, Pad 30, Keys 20, Brass, Strings, Pluck, Arp, Poly Mod, Atmos).
+
+**Multi-Modus** (Voices → Multi): bis zu 6 Stimmen mit eigenem Programm, Noten reihum verteilt (4/5/6 Stimmen). „Edit voice“ All/1–6 wählt, worauf Regler und Preset-Laden wirken; Copy/Paste kopiert Stimmen. **Program-Sektion**: ◀ ▶ blättert, „Browse“ öffnet die Liste (Kategorien links, Namen rechts), „Store“ speichert unter einem Namen in „User“. Eigene Presets im Plugin: `~/Library/Application Support/Kontakte/Kaskade P8/UserPresets.xml`.
 
 ## Mac-Version bekommen
 

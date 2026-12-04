@@ -6,7 +6,7 @@ W, H = 1760, 820
 KS = {'L': 104, 'M': 50, 'S': 38, 'X': 34}   # Knopfdurchmesser
 
 sections = [  # x, y, w, h, Titel
-    (60, 242, 230, 160, 'Presets'), (60, 414, 230, 159, 'Voice'),
+    (60, 242, 230, 160, 'Program'), (60, 414, 230, 159, 'Voice'),
     (305, 88, 255, 240, 'Mod 1 · LFO'), (305, 340, 255, 233, 'Mod 2 · Wheel'),
     (575, 88, 225, 105, 'Oscillator 1'), (575, 203, 225, 235, 'Oscillator 2'),
     (815, 88, 90, 350, 'Mixer'), (920, 88, 260, 350, 'Ladder LPF'),
@@ -38,7 +38,8 @@ knobs = [
     ('glide', 1680, 535, 'S', 'Time', 'left'),
 ]
 sels = [  # id, Pad-Mitte x, y, LED-Texte, Beschriftung
-    ('mode', 76, 455, ['Poly 8', 'Mono', 'Unison'], 'Voices'),
+    ('mode', 76, 455, ['Poly 8', 'Mono', 'Unison', 'Multi'], 'Voices'),
+    ('mvoices', 76, 350, ['4', '5', '6'], 'Multi'),
     ('os', 150, 455, ['2×', '4×', '8×'], 'Quality'),
     ('bendr', 222, 455, ['±2', '±7', '±12'], 'Bend'),
     ('l1wave', 328, 190, ['Tri', 'Square', 'Saw', 'Ramp', 'S&H'], 'Wave'),
@@ -60,12 +61,18 @@ togs = [  # id, x, y, Beschriftung (rechts daneben)
     ('gon', 1625, 492, 'On'),
 ]
 LED_DY = 13
-presets = [(84 + 45.5 * (i % 5), 274 + 36 * (i // 5)) for i in range(10)]
+presets = []
 PB = (38, 28)
-buttons = {'bdn': (117, 348, 100, 24, 'Bank −'), 'bup': (233, 348, 100, 24, 'Bank +'),
-           'store': (117, 382, 100, 24, 'Store'), 'fact': (233, 382, 100, 24, 'Factory'),
+# Bearbeitungsziel: Alle Stimmen oder eine der 6 Multi-Stimmen (LED darüber = Stimme klingt)
+targets = [(85 + 30 * i, 310) for i in range(7)]
+TB = (27, 24)
+TGT_LED_Y = 291
+buttons = {'prev': (84, 268, 38, 28, '◀'), 'next': (128, 268, 38, 28, '▶'), 'browse': (219, 268, 100, 24, 'Browse'),
+           'copy': (145, 350, 52, 24, 'Copy'), 'paste': (203, 350, 52, 24, 'Paste'), 'store': (260, 350, 52, 24, 'Store'),
            'oup': (162, 655, 38, 30, '+'), 'odn': (162, 742, 38, 30, '−'),
            'panic': (1590, 44, 74, 30, 'Panic'), 'pow': (1672, 44, 78, 30, 'Power')}
+# Preset-Browser (Overlay über den Bedienfeldern)
+browser = (303, 74, 1414, 503)
 lcd = (62, 88, 226, 140)
 wheels = {'wb': (62, 622, 32, 152, 'Pitch'), 'wm': (104, 622, 32, 152, 'Mod')}
 keys = (195, 614, 1505, 178)   # x, y, w, h  (49 Tasten C–C, 29 weiße)
@@ -82,7 +89,7 @@ def dump():
              knobs=[dict(id=k[0], x=k[1], y=k[2], s=k[3]) for k in knobs],
              sels=[dict(id=s[0], x=s[1], y=s[2], n=len(s[3])) for s in sels],
              togs=[dict(id=t[0], x=t[1], y=t[2]) for t in togs],
-             sections=[list(x) for x in sections], presets=presets, buttons={k: v[:4] for k, v in buttons.items()}, wheels={k: v[:4] for k, v in wheels.items()})
+             sections=[list(x) for x in sections], presets=presets, targets=targets, TB=TB, TGT_LED_Y=TGT_LED_Y, browser=browser, buttons={k: v[:4] for k, v in buttons.items()}, wheels={k: v[:4] for k, v in wheels.items()})
     return d
 
 

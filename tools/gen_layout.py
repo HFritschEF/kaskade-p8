@@ -9,7 +9,9 @@ o = ['// Automatisch erzeugt aus art/spec.py – Frontplatten-Layout in logische
      'constexpr Knob knobs[] = {' + ', '.join('{"%s", %s, %s, \'%s\'}' % (k['id'], k['x'], k['y'], k['s']) for k in d['knobs']) + '};',
      'constexpr Sel sels[] = {' + ', '.join('{"%s", %s, %s, %d}' % (k['id'], k['x'], k['y'], k['n']) for k in d['sels']) + '};',
      'constexpr Tog togs[] = {' + ', '.join('{"%s", %s, %s}' % (k['id'], k['x'], k['y']) for k in d['togs']) + '};',
-     'constexpr float presets[][2] = {' + ', '.join('{%s, %s}' % (x, y) for x, y in d['presets']) + '};',
+     'constexpr float targets[][2] = {' + ', '.join('{%s, %s}' % (x, y) for x, y in d['targets']) + '};',
+     'constexpr float TBW = %s, TBH = %s, TGT_LED_Y = %s;' % (*d['TB'], d['TGT_LED_Y']),
+     'constexpr Rect browser { %s, %s, %s, %s };' % tuple(d['browser']),
      'constexpr float PBW = %s, PBH = %s;' % tuple(d['PB']),
      'constexpr Rect lcd { %s, %s, %s, %s };' % tuple(d['lcd']), 'constexpr Rect keys { %s, %s, %s, %s };' % tuple(d['keys'])]
 for k, v in d['buttons'].items(): o.append('constexpr Rect btn_%s { %s, %s, %s, %s }; // Mitte x/y, Breite, Höhe' % (k, *v))

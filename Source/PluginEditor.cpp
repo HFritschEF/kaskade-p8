@@ -24,6 +24,8 @@ Assets::Assets() {
     btn[BWide] = IMG(btn_wide_png); btnDn[BWide] = IMG(btn_wide_dn_png);
     btn[BOct] = IMG(btn_oct_png); btnDn[BOct] = IMG(btn_oct_dn_png);
     btn[BTop] = IMG(btn_top_png); btnDn[BTop] = IMG(btn_top_dn_png);
+    btn[BTgt] = IMG(btn_tgt_png); btnDn[BTgt] = IMG(btn_tgt_dn_png);
+    btn[BSmall] = IMG(btn_small_png); btnDn[BSmall] = IMG(btn_small_dn_png);
     label = juce::Typeface::createSystemTypefaceFor(BinaryData::RobotoCondensedSemiBold_ttf, BinaryData::RobotoCondensedSemiBold_ttfSize);
     mono = juce::Typeface::createSystemTypefaceFor(BinaryData::AnonymousProRegular_ttf, BinaryData::AnonymousProRegular_ttfSize);
 }
@@ -48,15 +50,16 @@ void KnobLook::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int, flo
 // ---------------------------------------------------------------- Taster
 void PadButton::paintButton(juce::Graphics& g, bool, bool down) {
     auto& A = Assets::get();
+    down = down || sticky;
     const auto r = getLocalBounds().toFloat();
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
     g.drawImage(down ? A.btnDn[kind] : A.btn[kind], r);
     if (kind == BTog) { if (led) drawLed(g, r.getCentreX(), r.getCentreY()); }
     if (txt.isNotEmpty()) {
-        g.setFont(labelFont(kind == BPreset ? 16.f : 15.f));
+        g.setFont(labelFont(kind == BPreset ? 16.f : kind == BTgt ? 13.f : 15.f));
         auto tr = r.translated(0, down ? 1.f : 0);
         g.setColour(juce::Colours::black.withAlpha(.8f)); g.drawText(txt, tr.translated(0, 1), juce::Justification::centred);
-        g.setColour(juce::Colour(down ? 0xffbdb8ae : 0xffd8d3c9)); g.drawText(txt, tr, juce::Justification::centred);
+        g.setColour(sticky ? juce::Colour(0xffff8a66) : juce::Colour(down ? 0xffbdb8ae : 0xffd8d3c9)); g.drawText(txt, tr, juce::Justification::centred);
     }
     if (kind == BPreset && led) drawLed(g, r.getRight() - 7, r.getY() + 6, 22);
 }
@@ -162,6 +165,136 @@ void Keys::mouseDrag(const juce::MouseEvent& e) {
 }
 void Keys::mouseUp(const juce::MouseEvent&) { if (held >= 0) state.noteOff(1, held, 0); held = -1; }
 
+// ---------------------------------------------------------------- Preset-Browser
+static const juce::Colour bInk(0xffe8e4dc), bDim(0xff8b867d), bHot(0xffff5a36), bHead(0xff2a4fc9);
+Browser::Browser(KaskadeProcessor& p) : proc(p) {
+    setWantsKeyboardFocus(true);
+    name.setFont(monoFont(18)); name.setInputRestrictions(24);
+    name.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0c1d55));
+    name.setColour(juce::TextEditor::textColourId, juce::Colours::white);
+    name.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff6a8bff));
+    name.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colours::white);
+    name.onReturnKey = [this] { store(); };
+    name.onEscapeKey = [this] { close(); };
+    addChildComponent(name);
+}
+juce::Array<int> Browser::items() const {
+    juce::Array<int> r; for (int i = 0; i < proc.numEntries(); ++i) if (proc.entryCategory(i) == cat) r.add(i); return r;
+}
+juce::Rectangle<float> Browser::itemRect(int pos) const {
+    const int col = pos / 10 - colOffset, row = pos % 10;
+    const float x0 = 222, cw = (getWidth() - x0 - 12) / 3.f;
+    return { x0 + col * cw, 60.f + row * 42.f, cw - 10, 38 };
+}
+int Browser::hitItem(juce::Point<float> pt) const {
+    const auto it = items();
+    for (int k = 0; k < it.size(); ++k) { const auto r = itemRect(k); if (r.getX() >= 200 && r.getRight() <= getWidth() && r.contains(pt)) return k; }
+    return -1;
+}
+void Browser::open(bool storeMode) {
+    storing = storeMode;
+    cat = storeMode ? (int) library().size() : proc.entryCategory(proc.currentEntry);
+    colOffset = 0; hover = -1;
+    name.setVisible(storing);
+    name.setBounds(saveRect().translated(-330, 0).withWidth(320).toNearestInt());
+    setVisible(true); toFront(true);
+    if (storing) { const int t = proc.getEditTarget(); name.setText(t < 0 ? proc.progName : proc.layerNames[t], false); name.selectAll(); name.grabKeyboardFocus(); }
+    else grabKeyboardFocus();
+    repaint();
+}
+void Browser::close() { storing = false; name.setVisible(false); setVisible(false); }
+void Browser::store() {
+    proc.storeUser(name.getText());
+    if (onMessage) onMessage("Gespeichert", proc.progName);
+    storing = false; name.setVisible(false); cat = (int) library().size(); grabKeyboardFocus(); repaint();
+}
+void Browser::paint(juce::Graphics& g) {
+    const auto r = getLocalBounds().toFloat();
+    g.setColour(juce::Colours::black.withAlpha(.5f)); g.fillRoundedRectangle(r.translated(0, 8).expanded(4), 12);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xf5141518), 0, 0, juce::Colour(0xfa0d0e10), 0, r.getHeight(), false));
+    g.fillRoundedRectangle(r, 10);
+    g.setColour(juce::Colour(0xff3a3a3c)); g.drawRoundedRectangle(r.reduced(.5f), 10, 1);
+    // Kopfzeile
+    juce::Path hp; hp.addRoundedRectangle(r.getX(), r.getY(), r.getWidth(), 52, 10, 10, true, true, false, false);
+    g.setGradientFill(juce::ColourGradient(bHead, 0, 0, juce::Colour(0xff1a3290), 0, 52, false)); g.fillPath(hp);
+    const int t = proc.getEditTarget(); const bool multi = (int) proc.engineValue(mode) == 3;
+    const juce::String title = storing ? "Speichern als" : "Laden in: " + (t < 0 ? juce::String(multi ? "alle Stimmen" : "Instrument") : "Stimme " + juce::String(t + 1));
+    g.setFont(labelFont(20)); g.setColour(juce::Colour(0xfff2f5ff)); g.drawText(title, juce::Rectangle<float>(16, 0, 500, 52), juce::Justification::centredLeft);
+    auto hbtn = [&](juce::Rectangle<float> b, const juce::String& s) {
+        g.setColour(juce::Colour(0xff0c1d55)); g.fillRoundedRectangle(b, 4);
+        g.setColour(juce::Colour(0xff6a8bff)); g.drawRoundedRectangle(b.reduced(.5f), 4, 1);
+        g.setColour(juce::Colour(0xfff2f5ff)); g.setFont(labelFont(16)); g.drawText(s, b, juce::Justification::centred);
+    };
+    hbtn(closeRect(), "Schliessen");
+    if (storing) hbtn(saveRect(), "Speichern");
+    // Kategorien
+    g.setColour(juce::Colour(0xff2c2c2e)); g.fillRect(210.f, 52.f, 1.f, r.getHeight() - 52);
+    const int nc = (int) library().size();
+    for (int c = 0; c <= nc; ++c) {
+        const auto cr = catRect(c);
+        const int n = c < nc ? (int) library()[(size_t) c].presets.size() : proc.numUser();
+        if (c == cat) { g.setColour(juce::Colour(0xff2a2b30)); g.fillRect(cr); g.setColour(bHot); g.fillRect(cr.withWidth(3)); }
+        g.setFont(labelFont(18)); g.setColour(c == cat ? juce::Colours::white : juce::Colour(0xffc9c4ba));
+        g.drawText(c < nc ? juce::String(library()[(size_t) c].name) : juce::String("User"), cr.withTrimmedLeft(16), juce::Justification::centredLeft);
+        g.setFont(labelFont(14)); g.setColour(bDim); g.drawText(juce::String(n), cr.withTrimmedRight(14), juce::Justification::centredRight);
+    }
+    // Presets
+    const auto it = items();
+    if (it.isEmpty()) {
+        g.setFont(labelFont(17)); g.setColour(bDim);
+        g.drawText(juce::String::fromUTF8("Noch keine eigenen Presets \xe2\x80\x93 \"Store\" speichert den aktuellen Klang hier."), juce::Rectangle<float>(234, 60, 900, 38), juce::Justification::centredLeft);
+    }
+    g.saveState(); g.reduceClipRegion(juce::Rectangle<int>(212, 53, getWidth() - 212, getHeight() - 53));
+    for (int k = 0; k < it.size(); ++k) {
+        const auto ir = itemRect(k); const int e = it[k];
+        const bool on = e == proc.currentEntry, hv = k == hover;
+        if (on) { g.setColour(bHot); g.fillRoundedRectangle(ir, 4); }
+        else if (hv) { g.setColour(juce::Colour(0xff1f2024)); g.fillRoundedRectangle(ir, 4); }
+        g.setFont(monoFont(14)); g.setColour(on ? juce::Colour(0xff5a1d0e) : juce::Colour(0xff77726a));
+        g.drawText(juce::String(proc.entrySlot(e) + 1).paddedLeft('0', 2), ir.withTrimmedLeft(10).withWidth(26), juce::Justification::centredLeft);
+        g.setFont(labelFont(18)); g.setColour(on ? juce::Colour(0xff1a0a05) : juce::Colour(0xffddd8ce));
+        g.drawText(proc.entryName(e), ir.withTrimmedLeft(42).withTrimmedRight(34), juce::Justification::centredLeft, true);
+        if (e >= numPresets()) { // Löschen
+            const auto x = ir.withLeft(ir.getRight() - 30).reduced(10, 13);
+            g.setColour(on ? juce::Colour(0xff5a1d0e) : bDim);
+            g.drawLine(x.getX(), x.getY(), x.getRight(), x.getBottom(), 1.6f); g.drawLine(x.getRight(), x.getY(), x.getX(), x.getBottom(), 1.6f);
+        }
+    }
+    g.restoreState();
+    if (colOffset > 0 || it.size() > (colOffset + 3) * 10) {
+        g.setFont(labelFont(14)); g.setColour(bDim);
+        g.drawText("Mausrad: weitere Spalten", juce::Rectangle<float>(222, r.getHeight() - 24, 400, 20), juce::Justification::centredLeft);
+    }
+}
+void Browser::mouseMove(const juce::MouseEvent& e) { const int h = hitItem(e.position); if (h != hover) { hover = h; repaint(); } }
+void Browser::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) {
+    const int cols = (items().size() + 9) / 10;
+    const int o = juce::jlimit(0, juce::jmax(0, cols - 3), colOffset + (w.deltaY < 0 ? 1 : -1));
+    if (o != colOffset) { colOffset = o; repaint(); }
+}
+bool Browser::keyPressed(const juce::KeyPress& k) {
+    if (k == juce::KeyPress::escapeKey) { close(); return true; }
+    return false;
+}
+void Browser::mouseDown(const juce::MouseEvent& e) {
+    const auto pt = e.position;
+    if (closeRect().contains(pt)) { close(); return; }
+    if (storing && saveRect().contains(pt)) { store(); return; }
+    for (int c = 0; c <= (int) library().size(); ++c)
+        if (catRect(c).contains(pt)) { cat = c; colOffset = 0; hover = -1; repaint(); return; }
+    const int h = hitItem(pt); if (h < 0) return;
+    const int en = items()[h];
+    if (en >= numPresets() && pt.x > itemRect(h).getRight() - 30) {
+        const auto nm = proc.entryName(en); proc.deleteUser(en - numPresets());
+        if (onMessage) onMessage(juce::String::fromUTF8("Gel\xc3\xb6scht"), nm);
+        hover = -1; repaint(); return;
+    }
+    proc.loadEntry(en);
+    const int t = proc.getEditTarget();
+    if (onMessage) onMessage(t < 0 ? juce::String("Geladen") : "Geladen in V" + juce::String(t + 1), proc.entryName(en));
+    repaint();
+}
+
 // ---------------------------------------------------------------- Frontplatte
 static juce::Rectangle<int> centred(float cx, float cy, float w, float h) {
     return juce::Rectangle<float>(cx - w / 2, cy - h / 2, w, h).getSmallestIntegerContainer();
@@ -172,7 +305,7 @@ int Content::indexOf(const char* id) const {
 }
 
 Content::Content(KaskadeProcessor& p)
-    : proc(p), lcd(p),
+    : proc(p), lcd(p), browser(p),
       bendWheel(true, [&p](float v) { p.uiBend = v * 2 - 1; }),
       modWheel(false, [&p](float v) { p.uiMod = v; }),
       keys(p.keyboardState) {
@@ -195,6 +328,7 @@ Content::Content(KaskadeProcessor& p)
         addAndMakeVisible(s);
         knobAtt.add(new juce::SliderParameterAttachment(*proc.param(idx), *s));
         s->onDragStart = [this, idx] { showParam(idx); };
+        s->onValueChange = [this, s] { if (s->isMouseButtonDown()) proc.edited = true; };
         knobIndex.add(idx);
     }
     for (auto& sd : LY::sels) {
@@ -206,6 +340,7 @@ Content::Content(KaskadeProcessor& p)
             const double v = proc.engineValue(idx);
             size_t i = 0; for (size_t k = 0; k < d.vals.size(); ++k) if (std::abs(d.vals[k] - v) < 1e-6) i = k;
             proc.setEngineValue(idx, d.vals[(i + 1) % d.vals.size()]);
+            if (!isGlobal(idx)) proc.edited = true;
             showParam(idx);
         };
         addAndMakeVisible(b); selIndex.add(idx); selShown.add(-1);
@@ -218,34 +353,44 @@ Content::Content(KaskadeProcessor& p)
         addAndMakeVisible(b);
         togAtt.add(new juce::ButtonParameterAttachment(*proc.param(idx), *b));
         b->onStateChange = [b] { b->led = b->getToggleState(); b->repaint(); };
-        b->onClick = [this, idx, b] { if (b->isMouseOverOrDragging()) showParam(idx); };
+        b->onClick = [this, idx, b] { if (b->isMouseOverOrDragging()) { showParam(idx); proc.edited = true; } };
     }
-    for (int i = 0; i < 10; ++i) {
-        auto* b = presets.add(new PadButton(BPreset, juce::String(i + 1)));
-        b->setBounds(centred(LY::presets[i][0], LY::presets[i][1], LY::PBW, LY::PBH));
+    for (int i = 0; i < 7; ++i) {   // Bearbeitungsziel: All, 1..6
+        auto* b = targets.add(new PadButton(BTgt, i ? juce::String(i) : juce::String("All")));
+        b->setBounds(centred(LY::targets[i][0], LY::targets[i][1], LY::TBW, LY::TBH));
         b->onClick = [this, i] {
-            const int bank = proc.getCurrentProgram() / 10;
-            proc.setCurrentProgram(bank * 10 + i);
-            lcd.line2 = "Preset geladen"; lcd.line3 = presetAt(bank * 10 + i).name; lastParamShown = -1;
+            const int t = i - 1, cur = proc.getEditTarget();
+            const int nt = (t == cur && t >= 0) ? -1 : t;
+            proc.setEditTarget(nt);
+            if (nt >= 0) message("Multi - Stimme " + juce::String(nt + 1), "Regler wirken nur auf V" + juce::String(nt + 1));
+            else message((int) proc.engineValue(mode) == 3 ? "Multi - alle Stimmen" : "Alle Stimmen", {});
         };
         addAndMakeVisible(b);
     }
     auto mk = [this](std::unique_ptr<PadButton>& b, BtnKind k, const char* t, LY::Rect r) {
-        b = std::make_unique<PadButton>(k, t); b->setBounds(centred(r.x, r.y, r.w, r.h)); addAndMakeVisible(*b);
+        b = std::make_unique<PadButton>(k, juce::String::fromUTF8(t)); b->setBounds(centred(r.x, r.y, r.w, r.h)); addAndMakeVisible(*b);
     };
-    mk(store, BWide, "Store", LY::btn_store); mk(fact, BWide, "Factory", LY::btn_fact);
+    mk(prev, BPreset, "\xe2\x97\x80", LY::btn_prev); mk(next, BPreset, "\xe2\x96\xb6", LY::btn_next); mk(browse, BWide, "Browse", LY::btn_browse);
+    mk(copy, BSmall, "Copy", LY::btn_copy); mk(paste, BSmall, "Paste", LY::btn_paste); mk(store, BSmall, "Store", LY::btn_store);
     mk(oup, BOct, "+", LY::btn_oup); mk(odn, BOct, "-", LY::btn_odn); mk(panic, BTop, "Panic", LY::btn_panic);
-    mk(bdn, BWide, "Bank -", LY::btn_bdn); mk(bup, BWide, "Bank +", LY::btn_bup);
-    auto bankStep = [this](int d) {
-        const int nb = (int) library().size();
-        const int bank = ((proc.getCurrentProgram() / 10) + d + nb) % nb;
-        proc.setCurrentProgram(bank * 10);
-        lcd.line2 = "Bank " + juce::String(bank + 1) + " / " + juce::String(nb); lcd.line3 = library()[(size_t) bank].name; lastParamShown = -1;
+    auto step = [this](int d) {
+        const int n = proc.numEntries(), e = ((proc.currentEntry + d) % n + n) % n;
+        proc.loadEntry(e);
+        const int c = proc.entryCategory(e);
+        message(c < (int) library().size() ? juce::String(library()[(size_t) c].name) + " " + juce::String(proc.entrySlot(e) + 1) + " / " + juce::String((int) library()[(size_t) c].presets.size()) : juce::String("User"), proc.entryName(e));
+        browser.repaint();
     };
-    bdn->onClick = [bankStep] { bankStep(-1); };
-    bup->onClick = [bankStep] { bankStep(1); };
-    store->onClick = [this] { proc.storeUserSlot(); lcd.line2 = "Gespeichert auf Platz " + juce::String(proc.getCurrentProgram() + 1); lcd.line3 = {}; lastParamShown = -1; };
-    fact->onClick = [this] { proc.restoreFactorySlot(); lcd.line2 = "Werksklang wiederhergestellt"; lcd.line3 = presetAt(proc.getCurrentProgram()).name; lastParamShown = -1; };
+    prev->onClick = [step] { step(-1); };
+    next->onClick = [step] { step(1); };
+    browse->onClick = [this] { if (browser.isVisible() && !browser.storing) browser.close(); else browser.open(false); };
+    store->onClick = [this] { browser.open(true); };
+    copy->onClick = [this] { proc.copyLayer(); const int t = proc.getEditTarget(); message("Kopiert", "Stimme " + juce::String(juce::jmax(0, t) + 1)); };
+    paste->onClick = [this] {
+        const int t = proc.getEditTarget();
+        if (proc.pasteLayer()) message(juce::String::fromUTF8("Eingef\xc3\xbcgt"), t < 0 ? juce::String("in alle Stimmen") : "in Stimme " + juce::String(t + 1));
+        else message(juce::String::fromUTF8("Erst Copy dr\xc3\xbc" "cken"), {});
+    };
+    browser.onMessage = [this](const juce::String& a, const juce::String& b) { message(a, b); };
     oup->onClick = [this] { keys.octave = juce::jmin(2, keys.octave + 1); proc.keyboardState.allNotesOff(1); keys.repaint(); repaint(130, 670, 64, 24); };
     odn->onClick = [this] { keys.octave = juce::jmax(-2, keys.octave - 1); proc.keyboardState.allNotesOff(1); keys.repaint(); repaint(130, 670, 64, 24); };
     panic->onClick = [this] { proc.requestPanic(); };
@@ -257,6 +402,8 @@ Content::Content(KaskadeProcessor& p)
     addAndMakeVisible(bendWheel); addAndMakeVisible(modWheel);
     keys.setBounds(juce::Rectangle<float>(LY::keys.x, LY::keys.y, LY::keys.w, LY::keys.h).getSmallestIntegerContainer());
     addAndMakeVisible(keys);
+    browser.setBounds(juce::Rectangle<float>(LY::browser.x, LY::browser.y, LY::browser.w, LY::browser.h).getSmallestIntegerContainer());
+    addChildComponent(browser);
     lastVals.insertMultiple(0, std::numeric_limits<double>::quiet_NaN(), NUM_PARAMS);
     tick();
 }
@@ -271,6 +418,7 @@ void Content::paint(juce::Graphics& g) {
         const float y0 = sd.y - (sd.n - 1) * LY::LED_DY / 2.f;
         if (selShown[i] >= 0) drawLed(g, sd.x + 21, y0 + selShown[i] * LY::LED_DY);
     }
+    for (int i = 0; i < 6; ++i) if (shownMask > 0 && (shownMask >> i & 1)) drawLed(g, LY::targets[i + 1][0], LY::TGT_LED_Y, 26);
     const juce::String o = (keys.octave > 0 ? "+" : "") + juce::String(keys.octave);
     g.setFont(monoFont(15)); g.setColour(juce::Colour(0x66ff3c1e)); g.drawText(o, juce::Rectangle<float>(142, 678, 40, 18).translated(0, .5f), juce::Justification::centred);
     g.setColour(juce::Colour(0xffff6a4a)); g.drawText(o, juce::Rectangle<float>(142, 678, 40, 18), juce::Justification::centred);
@@ -296,21 +444,22 @@ void Content::tick() {
         }
     }
     for (auto* t : togs) if (t->led != t->getToggleState()) { t->led = t->getToggleState(); t->repaint(); }
-    // Preset und "bearbeitet"-Stern
-    const int prog = proc.getCurrentProgram();
-    bool edited = false;
-    {
-        double ref[NUM_PARAMS]; proc.programValues(prog, ref);
-        for (auto& d : params()) if (!isGlobal(d.index) && std::abs(proc.engineValue(d.index) - ref[d.index]) > 1e-4 * (1 + std::abs(ref[d.index]))) { edited = true; break; }
+    // Bearbeitungsziel und klingende Stimmen
+    int t = proc.getEditTarget();
+    if (t >= 0 && (int) proc.engineValue(mode) != 3) { proc.setEditTarget(-1); t = -1; }
+    if (t != shownTarget) {
+        shownTarget = t;
+        for (int i = 0; i < targets.size(); ++i) { targets[i]->sticky = (i - 1) == t; targets[i]->repaint(); }
+        if (browser.isVisible()) browser.repaint();
     }
-    for (int i = 0; i < presets.size(); ++i) { const bool on = i == prog % 10; if (presets[i]->led != on) { presets[i]->led = on; presets[i]->repaint(); } }
+    const int m = proc.activeMask.load();
+    if (m != shownMask) { shownMask = m; repaint(juce::Rectangle<int>(60, (int) LY::TGT_LED_Y - 16, 230, 32)); }
     // Wert-Änderungen (Automation, Host) im LCD zeigen
     for (int i = 0; i < NUM_PARAMS; ++i) {
         const double v = proc.engineValue(i);
         if (v != lastVals[i]) { lastVals.set(i, v); if (i == lastParamShown) showParam(i); }
     }
-    { int c = 0, sl = 0; const auto& pr = presetAt(prog, &c, &sl);
-      lcd.line1 = juce::String(library()[(size_t) c].name) + " " + juce::String(sl + 1).paddedLeft('0', 2) + " " + pr.name + (proc.hasUserSlot(prog) ? " .U" : "") + (edited ? " *" : ""); }
+    lcd.line1 = (t < 0 ? proc.progName : "V" + juce::String(t + 1) + " " + proc.layerNames[t]) + (proc.edited.load() ? " *" : "");
     const double bpm = proc.hostBpm.load();
     lcd.status = juce::String((int) proc.engineValue(os)) + "x OS - " + juce::String(proc.getEngineSampleRate() / 1000.0, 1) + " kHz" + (bpm > 0 ? " - " + juce::String(bpm, 1) + " BPM" : "");
     if (lcd.line2.isEmpty()) { lcd.line2 = "Bereit"; lcd.line3 = {}; }

@@ -8,7 +8,6 @@ ids = [p['id'] for p in P]
 defaults = {p['id']: p['d'] for p in P}
 lib = {'defaults': defaults, 'cats': [{'name': c, 'presets': [{'name': n, 'v': v} for n, v in items]} for c, items in LB.presets()]}
 for c in lib['cats']:
-    assert len(c['presets']) == 10, c['name']
     for pr in c['presets']:
         for k in pr['v']: assert k in ids, (pr['name'], k)
 tmp = os.path.join(R, 'tools/.lib.json'); json.dump(lib, open(tmp, 'w'))

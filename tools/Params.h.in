@@ -1,5 +1,5 @@
 // AUTOMATISCH ERZEUGT von tools/gen_data.py aus tools/library.py – nicht von Hand ändern.
-// Parameter, Anzeigeformate und Preset-Bibliothek (10 Kategorien x 10 Presets), deckungsgleich mit der Web-Version.
+// Parameter, Anzeigeformate und Preset-Bibliothek (10 Kategorien, 130 Presets), deckungsgleich mit der Web-Version.
 #pragma once
 #include "Engine.h"
 #include <string>
@@ -73,8 +73,9 @@ inline const Preset& presetAt(int i, int* cat = nullptr, int* slot = nullptr) {
     }
     return library()[0].presets[0];
 }
+inline void defaultValues(double* out) { for (auto& d : params()) out[d.index] = d.def; }
 inline void presetValues(int i, double* out) {
-    for (auto& d : params()) out[d.index] = d.def;
+    defaultValues(out);
     for (auto& kv : presetAt(i).v)
         for (auto& d : params()) if (std::string(kv.first) == d.id) out[d.index] = kv.second;
 }

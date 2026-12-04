@@ -1,42 +1,49 @@
 class Engine{
- static get P2(){if(!Engine._p2){Engine._p2=new Float64Array(130);for(let i=0;i<130;i++)Engine._p2[i]=Math.pow(2,i-64)}return Engine._p2}
- static get KEYS(){return['l1wave','l1rate','l1pitch','l1filt','l1pwm','l2wave','l2rate','l2pitch','l2filt','l2pwm','gon','glide','o1oct','o1wave','o2oct','o2freq','o2wave','sync','m1','msub','m2','mnoise','mfb','cut','res','drive','slope','kbd','feg','fa','fd','fs','fr','aa','ad','as','ar','mode','os','bendr','udet','analog','vel','vol','pmfe','pmo2','pmfreq','pmshape','pmlpf','pmhpf','hcut','hres','henv','hkbd','o2lo','o2kt','dist','spread','fxa','fxam','fxar','fxad','fxb','fxbm','fxbt','fxbf','arp','arpl','arpm','arpo','arpr','tempo','plev','lcut','lhcut']}
- // Kaskade P8 v3 – Moog-Kern (Ladder, Multidrive, Feedback, 2 Mod-Busse) + Prophet-Erweiterungen
+ // Kaskade P8 v4 – Moog-Kern (Ladder, Multidrive, Feedback, 2 Mod-Busse) + Prophet-Erweiterungen
  // (Poly Mod, 2-Pol-Hochpass, Osc-2 Low-Freq/Key-Track, Stereo-Spread, Distortion, Dual-FX, Arpeggiator)
- constructor(sr,init){
-  this.sr=sr;this.os=0;
-  this.SK=['lcut','res','drive','m1','msub','m2','mnoise','mfb','o1wave','o2wave','o2freq','vol','feg','kbd',
-   'lhcut','hres','henv','pmfe','pmo2','dist','spread','plev','fxam','fxad','fxbm','fxbf','fxbt','fxar'];
-  this.sv=new Float64Array(this.SK.length);this.tg=new Float64Array(this.SK.length);this.ix={};this.SK.forEach((k,i)=>this.ix[k]=i);
-  this.p={};for(const k of Engine.KEYS)this.p[k]=0;this.p.lcut=10;this.p.lhcut=4.3;
-  this.sa=1-Math.exp(-1/(0.012*sr));
+ // + Multi-Modus: bis zu 6 Stimmen mit je eigenem Klangprogramm (Layer), Noten reihum verteilt.
+ static get P2(){if(!Engine._p2){Engine._p2=new Float64Array(130);for(let i=0;i<130;i++)Engine._p2[i]=Math.pow(2,i-64)}return Engine._p2}
+ static get GK(){return['mode','os','bendr','udet','vol','dist','spread','fxa','fxam','fxar','fxad','fxb','fxbm','fxbt','fxbf','arp','arpl','arpm','arpo','arpr','tempo','mvoices']}
+ static get LK(){return['l1wave','l1rate','l1pitch','l1filt','l1pwm','l2wave','l2rate','l2pitch','l2filt','l2pwm','gon','glide','o1oct','o1wave','o2oct','o2freq','o2wave','sync','m1','msub','m2','mnoise','mfb','cut','res','drive','slope','kbd','feg','fa','fd','fs','fr','aa','ad','as','ar','analog','vel','pmfe','pmo2','pmfreq','pmshape','pmlpf','pmhpf','hcut','hres','henv','hkbd','o2lo','o2kt','plev','lcut','lhcut']}
+ static get LSK(){return['lcut','res','drive','m1','msub','m2','mnoise','mfb','o1wave','o2wave','o2freq','feg','kbd','lhcut','hres','henv','pmfe','pmo2','plev']}
+ static get GSK(){return['vol','dist','spread','fxam','fxad','fxbm','fxbf','fxbt','fxar']}
+ constructor(sr,init,layers){
+  this.sr=sr;this.os=0;this.sa=1-Math.exp(-1/(0.012*sr));
+  this.isG={};for(const k of Engine.GK)this.isG[k]=1;
+  this.lix={};Engine.LSK.forEach((k,i)=>this.lix[k]=i);this.gix={};Engine.GSK.forEach((k,i)=>this.gix[k]=i);
+  this.g={};for(const k of Engine.GK)this.g[k]=0;this.g.mvoices=6;
+  this.gs=new Float64Array(Engine.GSK.length);this.gt=new Float64Array(Engine.GSK.length);
+  this.Ls=[];for(let l=0;l<6;l++){const p={};for(const k of Engine.LK)p[k]=0;p.lcut=10;p.lhcut=4.3;
+   this.Ls.push({p,sv:new Float64Array(Engine.LSK.length),tg:new Float64Array(Engine.LSK.length),L1:{ph:0,sh:0,o:0},L2:{ph:.25,sh:0,o:0},cfa:0,cfd:0,cfr:0,caa:0,cad:0,car:0,gc:1,lP:0,lF:0,lW:0})}
   this.V=[];for(let i=0;i<8;i++)this.V.push(this.nv(i));
-  this.L1={ph:0,sh:0,o:0};this.L2={ph:.25,sh:0,o:0};
-  this.bend=0;this.mw=0;this.sus=false;this.stack=[];this.age=0;this.last=60;
-  this.dx=[0,0];this.dy=[0,0];this.dp=1/(0.35*sr);this.dk=1/(0.5*sr);this.w1=[0,1,0,.5];this.w2=[0,1,0,.5];
+  this.bend=0;this.mw=0;this.sus=false;this.stack=[];this.age=0;this.last=60;this.rr=0;
+  this.dx=[0,0];this.dy=[0,0];this.dp=1/(0.35*sr);this.dk=1/(0.5*sr);this.w1=[0,1,0,.5];this.w2=[0,1,0,.5];this.wv=[0,1,0,.5];
   this.hostTempo=0;this.held=[];this.arpNotes=[];this.arpPos=0;this.arpCnt=0;this.arpOn=-1;this.arpVel=.8;this.arpIdx=-1;this.arpDir=1;this.latchHeld=false;
-  this.initFx();
-  this.setAll(init);if(!this.os)this.setOS(4);
+  this.initFx();this.inited=false;
+  this.setAll(init,layers);if(!this.os)this.setOS(4);this.inited=true;
  }
  nv(i){const r=Math.random,g=()=>(r()+r()+r()-1.5)/1.5;
-  return{i,note:60,vel:1,gate:false,act:false,held:false,age:0,pitch:60,tgt:60,uo:0,p1:r(),p2:r(),sq:1,sd:0,o1d:0,o2d:0,
+  return{i,layer:0,note:60,vel:1,gate:false,act:false,held:false,age:0,pitch:60,tgt:60,uo:0,p1:r(),p2:r(),sq:1,sd:0,o1d:0,o2d:0,
    fe:0,fst:0,ae:0,ast:0,s0:0,s1:0,s2:0,s3:0,h1:0,h2:0,fb:0,da:0,db:0,dc:0,ta:0,tb:0,tc:0,ja:0,jb:0,nl:0,e1:0,e2:0,e3:0,
    c1:g()*.02,c2:g()*.02,tcf:g()*.05,te:1+g()*.05,tr:1+g()*.03,bias:.015+r()*.025,spc:-1,pl:1,pr:1,pos:[-1,1,-.55,.55,-.25,.25,-.8,.8][i]}}
- setAll(o){for(const k in o)this.set(k,o[k]);this.sv.set(this.tg);}
- set(k,v){
-  const p=this.p,sr=this.sr,pm=p.mode,pa=p.arp;p[k]=v;
-  if(k==='cut')p.lcut=Math.log2(Math.max(v,1));
-  if(k==='hcut')p.lhcut=Math.log2(Math.max(v,1));
-  for(const q of (k==='cut'?['lcut']:k==='hcut'?['lhcut']:[k]))if(q in this.ix)this.tg[this.ix[q]]=p[q];
-  if(k==='os'){this.setOS(v);return}
-  if(k==='mode'&&pm!==undefined&&pm!==v)this.panic();
-  if(k==='arp'&&pa!==undefined&&pa!==v){this.arpStop();this.releaseAll()}
-  if(k==='arpl'&&!v&&this.held.length===0&&this.p.arp)this.arpStop();
-  const c=(t,f)=>1-Math.exp(-f/(Math.max(t||0,1e-4)*sr));
-  this.cfa=c(p.fa,1.4663);this.cfd=c(p.fd,3.5);this.cfr=c(p.fr,3.5);
-  this.caa=c(p.aa,1.4663);this.cad=c(p.ad,3.5);this.car=c(p.ar,3.5);
-  this.gc=p.gon?c(p.glide,3):1;
+ // o: alle Parameter (gelten für alle Layer); layers: optional 6 Objekte mit eigenen Layer-Werten
+ setAll(o,layers){for(const k in o)this.set(k,o[k],-1);if(layers)layers.forEach((lo,l)=>{if(lo)for(const k in lo)if(!this.isG[k])this.set(k,lo[k],l)});
+  this.gs.set(this.gt);for(const L of this.Ls)L.sv.set(L.tg)}
+ setLayer(l,o){for(const k in o)if(!this.isG[k])this.set(k,o[k],l)}
+ set(k,v,l){
+  if(this.isG[k]){const g=this.g,pm=g.mode,pa=g.arp;g[k]=v;if(k in this.gix)this.gt[this.gix[k]]=v;
+   if(k==='os'){this.setOS(v);return}
+   if(k==='mode'&&this.inited&&pm!==v)this.panic();
+   if(k==='arp'&&this.inited&&pa!==v){this.arpStop();this.releaseAll()}
+   if(k==='arpl'&&!v&&this.held.length===0&&g.arp)this.arpStop();
+   return}
+  const sr=this.sr,c=(t,f)=>1-Math.exp(-f/(Math.max(t||0,1e-4)*sr));
+  for(let i=(l>=0?l:0);i<(l>=0?l+1:6);i++){const L=this.Ls[i],p=L.p;p[k]=v;
+   if(k==='cut')p.lcut=Math.log2(Math.max(v,1));if(k==='hcut')p.lhcut=Math.log2(Math.max(v,1));
+   const q=k==='cut'?'lcut':k==='hcut'?'lhcut':k;if(q in this.lix)L.tg[this.lix[q]]=p[q];
+   L.cfa=c(p.fa,1.4663);L.cfd=c(p.fd,3.5);L.cfr=c(p.fr,3.5);L.caa=c(p.aa,1.4663);L.cad=c(p.ad,3.5);L.car=c(p.ar,3.5);L.gc=p.gon?c(p.glide,3):1}
  }
+ activeMask(){let m=0;for(let i=0;i<6;i++)if(this.V[i].act&&this.V[i].ae>.002)m|=1<<i;return m}
  setOS(n){
   n=n|0;if(n<1||n===this.os)return;this.os=n;const fo=this.sr,fO=fo*n;this.fO=fO;
   this.cmax=Math.min(0.42*fO,40000);this.ea=1-Math.exp(-2*Math.PI*Math.min(38000,0.4*fO)/fO);
@@ -66,8 +73,8 @@ class Engine{
   const i=Math.floor(d),f=d-i;const x0=b[(w-i+1)&mask],x1=b[(w-i)&mask],x2=b[(w-i-1)&mask],x3=b[(w-i-2)&mask];
   const c1=.5*(x2-x0),c2=x0-2.5*x1+2*x2-.5*x3,c3=.5*(x3-x0)+1.5*(x1-x2);return((c3*f+c2)*f+c1)*f+x1}
  fxA(L,R){
-  const p=this.p,sv=this.sv,sr=this.sr,t=p.fxa;this.oL=L;this.oR=R;if(!t)return;
-  const m=sv[22],rate=sv[27],dep=sv[23],cm=this.cz-1;
+  const p=this.g,sv=this.gs,sr=this.sr,t=p.fxa;this.oL=L;this.oR=R;if(!t)return;
+  const m=sv[3],rate=sv[8],dep=sv[4],cm=this.cz-1;
   this.cph+=rate/sr;if(this.cph>=1)this.cph-=1;
   const tri=x=>1-4*Math.abs((x-Math.floor(x))-.5);
   let wl,wr;
@@ -94,10 +101,10 @@ class Engine{
   this.oL=L*(1-m*.5)+xl*m*.8;this.oR=R*(1-m*.5)+xr*m*.8;
  }
  fxB(L,R){
-  const p=this.p,sv=this.sv,sr=this.sr,t=p.fxb;this.oL=L;this.oR=R;if(!t)return;
-  const m=sv[24],fb=sv[25];
+  const p=this.g,sv=this.gs,sr=this.sr,t=p.fxb;this.oL=L;this.oR=R;if(!t)return;
+  const m=sv[5],fb=sv[6];
   if(t===1){// Stereo-Ping-Pong-Delay mit Bandbegrenzung im Rückweg
-   const dm=this.dz-1,want=Math.min(1.5,Math.max(.02,sv[26]))*sr;this.dt+=(want-this.dt)*.0004;
+   const dm=this.dz-1,want=Math.min(1.5,Math.max(.02,sv[7]))*sr;this.dt+=(want-this.dt)*.0004;
    this.dph+=.35/sr;if(this.dph>=1)this.dph-=1;const wob=Math.sin(2*Math.PI*this.dph)*sr*.0004;
    const yl=this.rd(this.dL,dm,this.dw,this.dt+wob),yr=this.rd(this.dR,dm,this.dw,this.dt-wob);
    const lpk=.32;this.dlpL+=(yl-this.dlpL)*lpk;this.dlpR+=(yr-this.dlpR)*lpk;
@@ -108,7 +115,7 @@ class Engine{
   }
   // Raum / Halle: Vorverzögerung, Diffusion, 8-Kanal-FDN mit Dämpfung und leichter Modulation
   const hall=t===3,pm=this.pz-1;
-  this.pd[this.pw]=(L+R)*.5;let x=this.pd[(this.pw-Math.floor(Math.min(.12,Math.max(0,sv[26]*.12))*sr))&pm];this.pw=(this.pw+1)&pm;
+  this.pd[this.pw]=(L+R)*.5;let x=this.pd[(this.pw-Math.floor(Math.min(.12,Math.max(0,sv[7]*.12))*sr))&pm];this.pw=(this.pw+1)&pm;
   for(const a of this.ad){const bm=a.b.length-1,dd=a.b[(a.w-a.n)&bm],y=-.6*x+dd;a.b[a.w]=x+.6*y;a.w=(a.w+1)&bm;x=y}
   const rm=this.rz-1,sc=hall?2.1:1,rt=hall?1.2+fb*fb*10:.3+fb*2.4,damp=hall?.32:.45;
   this.rph+=.6/sr;if(this.rph>=1)this.rph-=1;const mo=Math.sin(2*Math.PI*this.rph)*sr*.0008;
@@ -126,8 +133,8 @@ class Engine{
  panic(){for(const v of this.V){v.act=false;v.gate=false;v.held=false;v.ae=0;v.ast=0;v.fst=0}this.stack=[];this.held=[];this.arpStop()}
  releaseAll(){for(const v of this.V)if(v.gate)this.rel(v);this.stack=[]}
  on(n,vel){
-  if(this.p.arp){
-   if(this.p.arpl&&this.latchHeld&&this.held.length===0){this.arpNotes=[];}
+  if(this.g.arp){
+   if(this.g.arpl&&this.latchHeld&&this.held.length===0){this.arpNotes=[];}
    this.latchHeld=false;
    if(!this.held.includes(n))this.held.push(n);
    if(!this.arpNotes.includes(n))this.arpNotes.push(n);
@@ -137,28 +144,28 @@ class Engine{
   this.von(n,vel);
  }
  off(n){
-  if(this.p.arp){
+  if(this.g.arp){
    this.held=this.held.filter(x=>x!==n);
-   if(this.p.arpl){if(this.held.length===0)this.latchHeld=true;return}
+   if(this.g.arpl){if(this.held.length===0)this.latchHeld=true;return}
    this.arpNotes=this.arpNotes.filter(x=>x!==n);if(!this.arpNotes.length)this.arpStop();return;
   }
   this.voff(n);
  }
  arpStop(){if(this.arpOn>=0){this.voff(this.arpOn);this.arpOn=-1}this.arpNotes=[];this.arpIdx=-1;this.latchHeld=false}
  arpSeq(){
-  const p=this.p,base=p.arpm===4?this.arpNotes.slice():this.arpNotes.slice().sort((a,b)=>a-b),seq=[];
-  for(let o=0;o<(p.arpo||1);o++)for(const n of base)seq.push(n+12*o);
-  if(p.arpm===1)seq.reverse();
+  const g=this.g,base=g.arpm===4?this.arpNotes.slice():this.arpNotes.slice().sort((a,b)=>a-b),seq=[];
+  for(let o=0;o<(g.arpo||1);o++)for(const n of base)seq.push(n+12*o);
+  if(g.arpm===1)seq.reverse();
   return seq;
  }
- arpTick(){// pro Ausgabesample
-  if(!this.p.arp||!this.arpNotes.length)return;
-  const p=this.p,tempo=this.hostTempo>0?this.hostTempo:p.tempo,spb=[1,2,3,4,6,8][p.arpr|0]||4,step=this.sr*60/(tempo*spb);
+ arpTick(){
+  if(!this.g.arp||!this.arpNotes.length)return;
+  const g=this.g,tempo=this.hostTempo>0?this.hostTempo:g.tempo,spb=[1,2,3,4,6,8][g.arpr|0]||4,step=this.sr*60/(Math.max(20,tempo)*spb);
   if(this.arpCnt<=0){
    if(this.arpOn>=0){this.voff(this.arpOn);this.arpOn=-1}
    const seq=this.arpSeq();let n;
-   if(p.arpm===3)n=seq[(Math.random()*seq.length)|0];
-   else if(p.arpm===2){if(seq.length<2)n=seq[0];else{let i=this.arpPos+this.arpDir;if(i>=seq.length){this.arpDir=-1;i=seq.length-2}if(i<0){this.arpDir=1;i=Math.min(1,seq.length-1)}this.arpPos=i;n=seq[i]}}
+   if(g.arpm===3)n=seq[(Math.random()*seq.length)|0];
+   else if(g.arpm===2){if(seq.length<2)n=seq[0];else{let i=this.arpPos+this.arpDir;if(i>=seq.length){this.arpDir=-1;i=seq.length-2}if(i<0){this.arpDir=1;i=Math.min(1,seq.length-1)}this.arpPos=i;n=seq[i]}}
    else{this.arpPos=(this.arpPos+1)%seq.length;n=seq[this.arpPos]}
    if(n!==undefined&&n<128){this.von(n,this.arpVel);this.arpOn=n}
    this.arpCnt+=step;this.arpGate=step*.5;
@@ -167,34 +174,44 @@ class Engine{
   if(this.arpOn>=0&&this.arpCnt<step-this.arpGate&&this.arpGate>0){this.voff(this.arpOn);this.arpOn=-1}
  }
  von(n,vel){
-  const V=this.V;
-  if(this.p.mode===0){
-   let v=null;for(const x of V)if(x.gate&&x.note===n){v=x;break}
-   if(!v){let b=Infinity;for(const x of V){const sc=!x.act?x.age-1e12:!x.gate?x.age-1e9:x.age;if(sc<b){b=sc;v=x}}}
+  const V=this.V,md=this.g.mode;
+  if(md===0||md===3){
+   let v=null;const N=md===3?Math.max(1,Math.min(6,this.g.mvoices|0)):8;
+   for(let i=0;i<N;i++)if(V[i].gate&&V[i].note===n){v=V[i];break}
+   if(!v&&md===3){// Multi: reihum, freie Stimme bevorzugt
+    for(let k=0;k<N&&!v;k++){const x=V[(this.rr+k)%N];if(!x.act)v=x}
+    for(let k=0;k<N&&!v;k++){const x=V[(this.rr+k)%N];if(!x.gate)v=x}
+    if(!v)v=V[this.rr%N];this.rr=(v.i+1)%N;
+   }
+   if(!v){let b=Infinity;for(let i=0;i<N;i++){const x=V[i],sc=!x.act?x.age-1e12:!x.gate?x.age-1e9:x.age;if(sc<b){b=sc;v=x}}}
+   v.layer=md===3?v.i:0;
    this.start(v,n,vel,0,true);
   }else{const leg=this.stack.length>0;this.stack=this.stack.filter(x=>x!==n);this.stack.push(n);this.mono(n,vel,!leg)}
   this.last=n;
  }
  voff(n){
-  if(this.p.mode===0){for(const v of this.V)if(v.gate&&v.note===n){if(this.sus)v.held=true;else this.rel(v)}return}
+  const md=this.g.mode;
+  if(md===0||md===3){for(const v of this.V)if(v.gate&&v.note===n){if(this.sus)v.held=true;else this.rel(v)}return}
   const top=this.stack[this.stack.length-1];this.stack=this.stack.filter(x=>x!==n);
   if(this.stack.length){if(top===n){const m=this.stack[this.stack.length-1];this.mono(m,this.V[0].vel,false);this.last=m}}
   else for(const v of this.V)if(v.gate){if(this.sus)v.held=true;else this.rel(v)}
  }
- mono(n,vel,trig){const p=this.p,V=this.V;if(p.mode===1)this.start(V[0],n,vel,0,trig);else for(let i=0;i<V.length;i++)this.start(V[i],n,vel,(i/(V.length-1)-.5)*2*p.udet,trig)}
+ mono(n,vel,trig){const g=this.g,V=this.V;if(g.mode===1){V[0].layer=0;this.start(V[0],n,vel,0,trig)}else for(let i=0;i<V.length;i++){V[i].layer=0;this.start(V[i],n,vel,(i/(V.length-1)-.5)*2*g.udet,trig)}}
  start(v,n,vel,uo,trig){
-  if(!this.p.gon)v.pitch=n;else if(!v.act)v.pitch=this.last;
+  const L=this.Ls[v.layer];
+  if(!L.p.gon)v.pitch=n;else if(!v.act)v.pitch=this.last;
   v.tgt=n;v.note=n;v.uo=uo;v.vel=vel;v.gate=true;v.held=false;v.act=true;v.age=++this.age;
   if(trig||v.ast===0||v.ast===3){v.fst=1;v.ast=1}
  }
  rel(v){v.gate=false;v.held=false;v.fst=3;v.ast=3}
- msg(m){switch(m.t){case'p':this.set(m.k,m.v);break;case'all':this.setAll(m.p);break;case'on':this.on(m.n,m.v);break;case'off':this.off(m.n);break;
+ msg(m){switch(m.t){case'p':this.set(m.k,m.v,m.l===undefined?-1:m.l);break;case'all':this.setAll(m.p,m.ly);break;case'layer':this.setLayer(m.l,m.p);break;
+  case'on':this.on(m.n,m.v);break;case'off':this.off(m.n);break;
   case'bend':this.bend=m.v;break;case'mod':this.mw=m.v;break;case'panic':this.panic();break;case'tempo':this.hostTempo=m.v;break;
   case'sus':this.sus=m.v;if(!m.v)for(const v of this.V)if(v.held)this.rel(v);break}}
  lfo(L,rate,w){L.ph+=rate/this.sr;if(L.ph>=1){L.ph-=1;L.sh=Math.random()*2-1}const t=L.ph;
   const r=w===0?1-4*Math.abs(t-.5):w===1?(t<.5?1:-1):w===2?1-2*t:w===3?2*t-1:L.sh;L.o+=(r-L.o)*.08;return L.o}
  render(OL,OR,n){
-  const p=this.p,sv=this.sv,tg=this.tg,NS=this.SK.length,sa=this.sa,V=this.V,os=this.os,fO=this.fO,h=this.h,Lh=h.length,bl=this.bl,br=this.br,tl=this.tl,tr=this.tr,rnd=Math.random;
+  const g=this.g,gs=this.gs,gt=this.gt,sa=this.sa,V=this.V,os=this.os,fO=this.fO,h=this.h,Lh=h.length,bl=this.bl,br=this.br,tl=this.tl,tr=this.tr,rnd=Math.random,Ls=this.Ls;
   const T=x=>x<-3?-1:x>3?1:x*(27+x*x)/(27+9*x*x);
   const P2=Engine.P2,e2=x=>{if(x<-60)x=-60;else if(x>60)x=60;const i=Math.floor(x),f=x-i;return(1+f*(.6951+f*(.2262+f*.0787)))*P2[i+64]};
   // tanh(x)/x, passend zu T: nichtlineare Leitwerte der Transistorstufen
@@ -208,42 +225,46 @@ class Engine{
    if(wq>0)y+=wq*((t<pw?1:-1)+(ns?0:blep(t,dt))-blep(fr(t+1-pw),dt)+1-2*pw);return y};
   const naive=(t,wt,ws,wq,pw)=>wt*(2*Math.abs(2*t-1)-1)+ws*(2*t-1)+wq*((t<pw?1:-1)+1-2*pw);
   const W=(w,o)=>{w=w<0?0:w>3?3:w;if(w<1){o[0]=1-w;o[1]=w;o[2]=0;o[3]=.5}else if(w<2){o[0]=0;o[1]=2-w;o[2]=w-1;o[3]=.5}else{o[0]=0;o[1]=0;o[2]=1;o[3]=.5-.42*(w-2)}};
-  const w1=this.w1,w2=this.w2,wv=[0,1,0,.5],vg=p.mode===2?.14:p.mode===1?.55:.28,sync=p.sync,slope=p.slope,an=p.analog,dp=this.dp,dk=this.dk,cmax=this.cmax,ea=this.ea,PI=Math.PI;
+  const w1=this.w1,w2=this.w2,wv=this.wv,md=g.mode,vg=md===2?.14:md===1?.55:.28,dp=this.dp,dk=this.dk,cmax=this.cmax,ea=this.ea,PI=Math.PI;
+  const nL=md===3?Math.max(1,Math.min(6,g.mvoices|0)):1,NSL=Engine.LSK.length,NSG=Engine.GSK.length;
   const fmax=Math.tan(PI*cmax/fO),hmax=Math.tan(PI*Math.min(.42*fO,30000)/fO);
   for(let i=0;i<n;i++){
    this.arpTick();
-   for(let q=0;q<NS;q++)sv[q]+=(tg[q]-sv[q])*sa;
-   const l1=this.lfo(this.L1,p.l1rate,p.l1wave),l2=this.lfo(this.L2,p.l2rate,p.l2wave),mw=this.mw;
-   const lP=l1*p.l1pitch*p.l1pitch*12+l2*p.l2pitch*p.l2pitch*12*mw,lF=l1*p.l1filt*4+l2*p.l2filt*4*mw,lW=(l1*p.l1pwm+l2*p.l2pwm*mw)*1.5;
-   W(sv[9]+lW,w2);
-   const drv=sv[2]*.5,post=1.15/Math.pow(drv,.3),mk=1+1.1*sv[1]*sv[1];
-   // Poly Mod: Quellen Filterhüllkurve und Oszillator 2 (bipolar), Ziele Freq A, Shape A, LPF, HPF
-   const pmF=sv[17],pmO=sv[18]*Math.abs(sv[18]),dFreq=p.pmfreq,dShape=p.pmshape,dL=p.pmlpf,dH=p.pmhpf;
-   const audioPM=Math.abs(pmO)>1e-4,sp=sv[20];
-   const hk=2-1.94*sv[15];
+   for(let q=0;q<NSG;q++)gs[q]+=(gt[q]-gs[q])*sa;
+   const mw=this.mw;
+   for(let l=0;l<nL;l++){const L=Ls[l],p=L.p,sv=L.sv,tg=L.tg;for(let q=0;q<NSL;q++)sv[q]+=(tg[q]-sv[q])*sa;
+    const l1=this.lfo(L.L1,p.l1rate,p.l1wave),l2=this.lfo(L.L2,p.l2rate,p.l2wave);
+    L.lP=l1*p.l1pitch*p.l1pitch*12+l2*p.l2pitch*p.l2pitch*12*mw;L.lF=l1*p.l1filt*4+l2*p.l2filt*4*mw;L.lW=(l1*p.l1pwm+l2*p.l2pwm*mw)*1.5}
+   const sp=gs[2];
    tl.fill(0);tr.fill(0);
-   for(let vi=0;vi<V.length;vi++){const v=V[vi];if(!v.act)continue;const te=v.te;
-    if(v.fst===1){v.fe+=(1.3-v.fe)*this.cfa*te;if(v.fe>=1){v.fe=1;v.fst=2}}else if(v.fst===2)v.fe+=(p.fs-v.fe)*this.cfd*te;else if(v.fst===3)v.fe-=v.fe*this.cfr*te;
-    if(v.ast===1){v.ae+=(1.3-v.ae)*this.caa*te;if(v.ae>=1){v.ae=1;v.ast=2}}else if(v.ast===2)v.ae+=(p.as-v.ae)*this.cad*te;
-    else if(v.ast===3){v.ae-=v.ae*this.car*te;if(v.ae<2e-5){v.ae=0;v.ast=0;v.fst=0;v.act=false;continue}}
-    v.pitch+=(v.tgt-v.pitch)*this.gc;
+   for(let vi=0;vi<V.length;vi++){const v=V[vi];if(!v.act)continue;const te=v.te,L=Ls[v.layer],p=L.p,sv=L.sv;
+    if(v.fst===1){v.fe+=(1.3-v.fe)*L.cfa*te;if(v.fe>=1){v.fe=1;v.fst=2}}else if(v.fst===2)v.fe+=(p.fs-v.fe)*L.cfd*te;else if(v.fst===3)v.fe-=v.fe*L.cfr*te;
+    if(v.ast===1){v.ae+=(1.3-v.ae)*L.caa*te;if(v.ae>=1){v.ae=1;v.ast=2}}else if(v.ast===2)v.ae+=(p.as-v.ae)*L.cad*te;
+    else if(v.ast===3){v.ae-=v.ae*L.car*te;if(v.ae<2e-5){v.ae=0;v.ast=0;v.fst=0;v.act=false;continue}}
+    v.pitch+=(v.tgt-v.pitch)*L.gc;
     if(rnd()<dp){v.ta=rnd()*2-1;v.tb=rnd()*2-1;v.tc=rnd()*2-1}
     v.da+=(v.ta-v.da)*dk;v.db+=(v.tb-v.db)*dk;v.dc+=(v.tc-v.dc)*dk;
     v.ja+=(rnd()-.5)*.02-v.ja*.01;v.jb+=(rnd()-.5)*.02-v.jb*.01;
+    const an=p.analog,sync=p.sync,slope=p.slope,lP=L.lP,lW=L.lW;
+    const drv=sv[2]*.5,post=1.15/Math.pow(drv,.3),mk=1+1.1*sv[1]*sv[1];
+    // Poly Mod: Quellen Filterhüllkurve und Oszillator 2 (bipolar), Ziele Freq A, Shape A, LPF, HPF
+    const pmF=sv[16],pmO=sv[17]*Math.abs(sv[17]),dFreq=p.pmfreq,dShape=p.pmshape,dL=p.pmlpf,dH=p.pmhpf;
+    const audioPM=Math.abs(pmO)>1e-4,hk=2-1.94*sv[14];
+    W(sv[9]+lW,w2);
     const vf=1-p.vel+p.vel*v.vel,pe=pmF*v.fe*vf;
-    const nb=v.pitch+v.uo+this.bend*p.bendr+lP-69;
+    const nb=v.pitch+v.uo+this.bend*g.bendr+lP-69;
     const fA=dFreq&&!sync,fB=dFreq&&sync;// bei Hard-Sync wirkt Freq auf den synchronisierten Oszillator
     let dt1=440*Math.pow(2,(nb+(v.c1+v.da*.12+v.ja*.05)*an)/12+p.o1oct+(fA?pe*5:0))/fO;
-    const n2=(p.o2kt?v.pitch:60)+v.uo+this.bend*p.bendr+lP-69-(p.o2lo?96:0);
+    const n2=(p.o2kt?v.pitch:60)+v.uo+this.bend*g.bendr+lP-69-(p.o2lo?96:0);
     let dt2=440*Math.pow(2,(n2+sv[10]+(v.c2+v.db*.12+v.jb*.05)*an)/12+p.o2oct+(fB?pe*5:0))/fO;
     if(dt1>.45)dt1=.45;if(dt2>.45)dt2=.45;
     const sh1=sv[8]+lW+(dShape?pe*1.5:0);W(sh1,w1);
     const rc=sv[1]>.75?(sv[1]-.75)*.2:0;
-    let co=Math.pow(2,sv[0]+rc+sv[13]*(v.note-60)/12+sv[12]*v.fe*vf+lF+(v.dc*.12+v.tcf)*an+(dL?pe*5:0));
+    let co=Math.pow(2,sv[0]+rc+sv[12]*(v.note-60)/12+sv[11]*v.fe*vf+L.lF+(v.dc*.12+v.tcf)*an+(dL?pe*5:0));
     if(co<8)co=8;else if(co>cmax)co=cmax;
-    let hc=Math.pow(2,sv[14]+p.hkbd*(v.note-60)/12+sv[16]*v.fe*vf+(dH?pe*5:0));
+    let hc=Math.pow(2,sv[13]+p.hkbd*(v.note-60)/12+sv[15]*v.fe*vf+(dH?pe*5:0));
     if(hc<8)hc=8;else if(hc>.42*fO)hc=.42*fO;
-    const f0b=Math.tan(PI*co/fO),hg0=Math.tan(PI*Math.min(hc,30000)/fO),r=5.2*sv[1]*v.tr,amp=v.ae*vf*vg*mk,bias=v.bias*an;
+    const f0b=Math.tan(PI*co/fO),hg0=Math.tan(PI*Math.min(hc,30000)/fO),r=5.2*sv[1]*v.tr,amp=v.ae*vf*vg*mk*Math.pow(10,sv[18]/20),bias=v.bias*an;
     if(v.spc!==sp){v.spc=sp;v.pl=Math.cos((v.pos*sp+1)*PI/4)*1.41421;v.pr=Math.sin((v.pos*sp+1)*PI/4)*1.41421}const pl=v.pl,pr=v.pr;
     const hpOn=hc>20.5||(dH&&audioPM);
     let a1=w1[0],b1=w1[1],c1=w1[2],q1=w1[3];const a2=w2[0],b2=w2[1],c2=w2[2],q2=w2[3];
@@ -268,10 +289,8 @@ class Engine{
      v.e1+=(o1-v.e1)*ea;v.e2+=(o2-v.e2)*ea;v.e3+=(sb-v.e3)*ea;
      const wn=rnd()*2-1;v.nl+=(wn-v.nl)*.35;
      let x=(sv[3]*v.e1+sv[4]*v.e3+sv[5]*v.e2+sv[6]*v.nl*1.6+sv[7]*v.fb*1.8)*drv+bias+wn*3e-4;
-     // 2-Pol-Hochpass (resonant, TPT-SVF mit weicher Begrenzung)
      if(hpOn){const a=1/(1+hg*(hg+hk)),b=hg*a,c=hg*b,v3=x-v.h2,y1=a*v.h1+b*v3,y2=v.h2+b*v.h1+c*v3;
       v.h1=2*y1-v.h1;v.h1=T(v.h1*.5)*2;v.h2=2*y2-v.h2;x=x-hk*y1-y2}
-     // Transistor-Ladder, Zero-Delay-Feedback, nichtlinear
      const s0=v.s0,s1=v.s1,s2=v.s2,s3=v.s3;
      const t0=G(x-r*s3),t1=G(s0),t2g=G(s1),t3=G(s2),t4=G(s3);
      const g0=1/(1+f*t1),g1=1/(1+f*t2g),g2=1/(1+f*t3),g3=1/(1+f*t4);
@@ -283,15 +302,14 @@ class Engine{
      v.fb=y;const ya=y*amp;tl[j]+=ya*pl;tr[j]+=ya*pr;
     }
    }
-   // Stereo-Analogverzerrung im überabgetasteten Bereich
-   if(sv[19]>.002){const dd=1+sv[19]*sv[19]*24,b=.18*sv[19],tb=T(b),mx=Math.min(1,sv[19]*8),g=1.1/Math.pow(dd,.42);
-    for(let j=0;j<os;j++){const a=tl[j],c=tr[j];tl[j]=a+((T(a*dd+b)-tb)*g-a)*mx;tr[j]=c+((T(c*dd+b)-tb)*g-c)*mx}}
+   if(gs[1]>.002){const dd=1+gs[1]*gs[1]*24,b=.18*gs[1],tb=T(b),mx=Math.min(1,gs[1]*8),gg=1.1/Math.pow(dd,.42);
+    for(let j=0;j<os;j++){const a=tl[j],c=tr[j];tl[j]=a+((T(a*dd+b)-tb)*gg-a)*mx;tr[j]=c+((T(c*dd+b)-tb)*gg-c)*mx}}
    let yl=0,yr=0;
    if(os===1){yl=tl[0];yr=tr[0]}
    else{let bp=this.bp;for(let j=0;j<os;j++){if(--bp<0)bp=Lh-1;bl[bp]=bl[bp+Lh]=tl[j];br[bp]=br[bp+Lh]=tr[j]}this.bp=bp;for(let q=0;q<Lh;q++){yl+=h[q]*bl[bp+q];yr+=h[q]*br[bp+q]}}
    this.fxA(yl,yr);this.fxB(this.oL,this.oR);yl=this.oL;yr=this.oR;
-   const hiss=an*4e-5;yl+=(rnd()-.5)*hiss;yr+=(rnd()-.5)*hiss;
-   const gain=sv[11]*sv[11]*1.8*Math.pow(10,sv[21]/20);
+   const hiss=Ls[0].p.analog*4e-5;yl+=(rnd()-.5)*hiss;yr+=(rnd()-.5)*hiss;
+   const gain=gs[0]*gs[0]*1.8;
    const out=this.ob;out[0]=yl;out[1]=yr;
    for(let c=0;c<2;c++){let yd=out[c]-this.dx[c]+.9995*this.dy[c];if(Math.abs(yd)<1e-20)yd=0;this.dx[c]=out[c];this.dy[c]=yd;
     let o=yd*gain;const ao=o<0?-o:o;if(ao>.85)o=(o<0?-1:1)*(.85+.15*T((ao-.85)/.15));out[c]=o}

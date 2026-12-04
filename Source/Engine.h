@@ -1,7 +1,8 @@
-// Kaskade P8 v3 – Klangerzeugung (identischer Algorithmus wie web/engine.js)
+// Kaskade P8 v4 – Klangerzeugung (identischer Algorithmus wie web/engine.js)
 // Moog-Kern: Transistor-Ladder (ZDF, nichtlinear), Multidrive, Mixer-Feedback, 2 Mod-Busse, Sub-Oszillator.
 // Prophet-Erweiterungen: Poly Mod (Filterhüllkurve/Osc 2 → Freq A, Shape A, LPF, HPF), resonanter 2-Pol-Hochpass,
 // Osc 2 Low-Freq/Key-Track, Stereo-Spread, Analog-Distortion, Dual-Effekte, Arpeggiator.
+// v4: Multi-Modus – bis zu 6 Stimmen mit eigenem Programm (Layer), Noten reihum verteilt.
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -24,7 +25,7 @@ enum P : int {
     hcut, hres, henv, hkbd, o2lo, o2kt,
     dist, spread,
     fxa, fxam, fxar, fxad, fxb, fxbm, fxbt, fxbf,
-    arp, arpl, arpm, arpo, arpr, tempo, plev,
+    arp, arpl, arpm, arpo, arpr, tempo, plev, mvoices,
     NUM_PARAMS
 };
 
@@ -48,7 +49,19 @@ class Engine {
 public:
     static constexpr int NV = 8;
 
+    static constexpr int NL = 6;   // Multi-Stimmen
+
     explicit Engine(double sampleRate = 48000.0) { setSampleRate(sampleRate); }
+
+    // Gilt für das ganze Instrument (sonst pro Stimmen-Layer)
+    static bool isGlobal(int k) {
+        switch (k) {
+            case mode: case os: case bendr: case udet: case vol: case dist: case spread:
+            case fxa: case fxam: case fxar: case fxad: case fxb: case fxbm: case fxbt: case fxbf:
+            case arp: case arpl: case arpm: case arpo: case arpr: case tempo: case mvoices: return true;
+            default: return false;
+        }
+    }
 
     void setSampleRate(double sr_) {
         sr = sr_;
@@ -56,26 +69,39 @@ public:
         dp = 1 / (0.35 * sr); dk = 1 / (0.5 * sr);
         int o = osN; osN = 0; setOS(o ? o : 4);
         initFx();
-        recalc();
+        for (int l = 0; l < NL; ++l) recalc(Ls[(size_t) l]);
     }
 
-    void set(int k, double v) {
-        const double pm = p[mode], pa = p[arp];
-        p[k] = v;
-        if (k == cut) lcut = std::log2(std::max(v, 1.0));
-        if (k == hcut) lhcut = std::log2(std::max(v, 1.0));
-        if (k == os) { setOS((int) v); return; }
-        if (k == mode && inited && pm != v) panic();
-        if (k == arp && inited && pa != v) { arpStop(); releaseAll(); }
-        if (k == arpl && v < .5 && held.size == 0 && p[arp] > .5) arpStop();
-        recalc();
+    // l = -1: alle Layer, sonst nur dieser (bei globalen Parametern ohne Bedeutung)
+    void set(int k, double v, int l = -1) {
+        if (isGlobal(k)) {
+            const double pm = p[mode], pa = p[arp];
+            p[k] = v;
+            if (k == os) { setOS((int) v); return; }
+            if (k == mode && inited && pm != v) panic();
+            if (k == arp && inited && pa != v) { arpStop(); releaseAll(); }
+            if (k == arpl && v < .5 && held.size == 0 && p[arp] > .5) arpStop();
+            return;
+        }
+        for (int i = (l < 0 ? 0 : l); i < (l < 0 ? NL : l + 1); ++i) {
+            auto& L = Ls[(size_t) i];
+            L.p[k] = v;
+            if (k == cut) L.lcut = std::log2(std::max(v, 1.0));
+            if (k == hcut) L.lhcut = std::log2(std::max(v, 1.0));
+            recalc(L);
+        }
     }
     void setAll(const double* vals) {
-        for (int k = 0; k < NUM_PARAMS; ++k) set(k, vals[k]);
-        for (int i = 0; i < NS; ++i) s[i] = target(i);
-        inited = true;
+        for (int k = 0; k < NUM_PARAMS; ++k) set(k, vals[k], -1);
+        snap();
     }
-    double get(int k) const { return p[k]; }
+    void setLayer(int l, const double* vals) {
+        if (l < 0 || l >= NL) return;
+        for (int k = 0; k < NUM_PARAMS; ++k) if (!isGlobal(k)) set(k, vals[k], l);
+        if (!inited) snap();
+    }
+    double get(int k, int l = 0) const { return isGlobal(k) ? p[k] : Ls[(size_t) std::clamp(l, 0, NL - 1)].p[k]; }
+    int activeMask() const { int m = 0; for (int i = 0; i < NL; ++i) if (V[(size_t) i].act && V[(size_t) i].ae > .002) m |= 1 << i; return m; }
     void setHostTempo(double bpm) { hostTempo = bpm; }
 
     void noteOn(int n, double velocity) {
@@ -106,25 +132,35 @@ public:
 
     void render(float* OL, float* OR, int n) {
         const int osn = osN; const double fO = this->fO; const int Lh = (int) h.size();
-        const double vg = (int) p[mode] == 2 ? .14 : (int) p[mode] == 1 ? .55 : .28;
-        const bool syncOn = p[sync] > .5; const int slp = (int) p[slope]; const double an = p[analog];
-        const bool dFreq = p[pmfreq] > .5, dShape = p[pmshape] > .5, dL = p[pmlpf] > .5, dH = p[pmhpf] > .5, o2kt_ = p[o2kt] > .5, o2lo_ = p[o2lo] > .5;
+        const int md = (int) p[mode];
+        const double vg = md == 2 ? .14 : md == 1 ? .55 : .28;
+        const int nL = md == 3 ? std::clamp((int) p[mvoices], 1, NL) : 1;
         const double fmax = std::tan(M_PI * cmax / fO), hmax = std::tan(M_PI * std::min(.42 * fO, 30000.0) / fO);
         for (int i = 0; i < n; ++i) {
             arpTick();
-            for (int q = 0; q < NS; ++q) s[q] += (target(q) - s[q]) * sa;
-            const double l1 = lfo(L1, p[l1rate], (int) p[l1wave]), l2 = lfo(L2, p[l2rate], (int) p[l2wave]);
-            const double lP = l1 * p[l1pitch] * p[l1pitch] * 12 + l2 * p[l2pitch] * p[l2pitch] * 12 * mw;
-            const double lF = l1 * p[l1filt] * 4 + l2 * p[l2filt] * 4 * mw;
-            const double lW = (l1 * p[l1pwm] + l2 * p[l2pwm] * mw) * 1.5;
-            const Wt w2 = weights(s[S_o2wave] + lW);
-            const double drv = s[S_drive] * .5, post = 1.15 / std::pow(drv, .3), mk = 1 + 1.1 * s[S_res] * s[S_res];
-            const double pmF = s[S_pmfe], pmO = s[S_pmo2] * std::abs(s[S_pmo2]);
-            const bool audioPM = std::abs(pmO) > 1e-4; const double sp = s[S_spread], hk = 2 - 1.94 * s[S_hres];
+            for (int q = 0; q < NSG; ++q) gs[q] += (gTarget(q) - gs[q]) * sa;
+            for (int l = 0; l < nL; ++l) {
+                auto& L = Ls[(size_t) l]; const double* lp = L.p;
+                for (int q = 0; q < NSL; ++q) L.s[q] += (lTarget(L, q) - L.s[q]) * sa;
+                const double l1 = lfo(L.L1, lp[l1rate], (int) lp[l1wave]), l2 = lfo(L.L2, lp[l2rate], (int) lp[l2wave]);
+                L.lP = l1 * lp[l1pitch] * lp[l1pitch] * 12 + l2 * lp[l2pitch] * lp[l2pitch] * 12 * mw;
+                L.lF = l1 * lp[l1filt] * 4 + l2 * lp[l2filt] * 4 * mw;
+                L.lW = (l1 * lp[l1pwm] + l2 * lp[l2pwm] * mw) * 1.5;
+            }
+            const double sp = gs[G_spread];
             std::fill(tl.begin(), tl.begin() + osn, 0.0); std::fill(tr.begin(), tr.begin() + osn, 0.0);
             for (auto& v : V) {
                 if (!v.act) continue;
                 const double te = v.te;
+                const Layer& Lr = Ls[(size_t) v.layer]; const double* p = Lr.p; const double* s = Lr.s;
+                const double cfa = Lr.cfa, cfd = Lr.cfd, cfr = Lr.cfr, caa = Lr.caa, cad = Lr.cad, car = Lr.car, gc = Lr.gc;
+                const double lP = Lr.lP, lF = Lr.lF, lW = Lr.lW, an = p[analog];
+                const bool syncOn = p[sync] > .5; const int slp = (int) p[slope];
+                const bool dFreq = p[pmfreq] > .5, dShape = p[pmshape] > .5, dL = p[pmlpf] > .5, dH = p[pmhpf] > .5, o2kt_ = p[o2kt] > .5, o2lo_ = p[o2lo] > .5;
+                const Wt w2 = weights(s[S_o2wave] + lW);
+                const double drv = s[S_drive] * .5, post = 1.15 / std::pow(drv, .3), mk = 1 + 1.1 * s[S_res] * s[S_res];
+                const double pmF = s[S_pmfe], pmO = s[S_pmo2] * std::abs(s[S_pmo2]);
+                const bool audioPM = std::abs(pmO) > 1e-4; const double hk = 2 - 1.94 * s[S_hres];
                 if (v.fst == 1) { v.fe += (1.3 - v.fe) * cfa * te; if (v.fe >= 1) { v.fe = 1; v.fst = 2; } }
                 else if (v.fst == 2) v.fe += (p[fs] - v.fe) * cfd * te;
                 else if (v.fst == 3) v.fe -= v.fe * cfr * te;
@@ -136,10 +172,10 @@ public:
                 v.da += (v.ta - v.da) * dk; v.db += (v.tb - v.db) * dk; v.dc += (v.tc - v.dc) * dk;
                 v.ja += (rnd() - .5) * .02 - v.ja * .01; v.jb += (rnd() - .5) * .02 - v.jb * .01;
                 const double vf = 1 - p[vel] + p[vel] * v.vel, pe = pmF * v.fe * vf;
-                const double nb = v.pitch + v.uo + bend * p[bendr] + lP - 69;
+                const double nb = v.pitch + v.uo + bend * this->p[bendr] + lP - 69;
                 const bool fA = dFreq && !syncOn, fB = dFreq && syncOn; // bei Hard-Sync wirkt Freq auf den synchronisierten Oszillator
                 double dt1 = 440 * std::exp2((nb + (v.c1 + v.da * .12 + v.ja * .05) * an) / 12 + p[o1oct] + (fA ? pe * 5 : 0)) / fO;
-                const double n2 = (o2kt_ ? v.pitch : 60.0) + v.uo + bend * p[bendr] + lP - 69 - (o2lo_ ? 96 : 0);
+                const double n2 = (o2kt_ ? v.pitch : 60.0) + v.uo + bend * this->p[bendr] + lP - 69 - (o2lo_ ? 96 : 0);
                 double dt2 = 440 * std::exp2((n2 + s[S_o2freq] + (v.c2 + v.db * .12 + v.jb * .05) * an) / 12 + p[o2oct] + (fB ? pe * 5 : 0)) / fO;
                 if (dt1 > .45) dt1 = .45; if (dt2 > .45) dt2 = .45;
                 const double sh1 = s[S_o1wave] + lW + (dShape ? pe * 1.5 : 0);
@@ -150,7 +186,7 @@ public:
                 double hc = std::exp2(s[S_lhcut] + p[hkbd] * (v.note - 60) / 12 + s[S_henv] * v.fe * vf + (dH ? pe * 5 : 0));
                 hc = std::clamp(hc, 8.0, .42 * fO);
                 const double f0b = std::tan(M_PI * co / fO), hg0 = std::tan(M_PI * std::min(hc, 30000.0) / fO);
-                const double r = 5.2 * s[S_res] * v.tr, amp = v.ae * vf * vg * mk, bias = v.bias * an;
+                const double r = 5.2 * s[S_res] * v.tr, amp = v.ae * vf * vg * mk * std::pow(10.0, s[S_plev] / 20), bias = v.bias * an;
                 if (v.spc != sp) { v.spc = sp; v.pl = std::cos((v.pos * sp + 1) * M_PI / 4) * 1.41421; v.pr = std::sin((v.pos * sp + 1) * M_PI / 4) * 1.41421; }
                 const double pl = v.pl, pr = v.pr;
                 const bool hpOn = hc > 20.5 || (dH && audioPM);
@@ -196,8 +232,8 @@ public:
                     v.fb = y; const double ya = y * amp; tl[j] += ya * pl; tr[j] += ya * pr;
                 }
             }
-            if (s[S_dist] > .002) { // Stereo-Analogverzerrung im überabgetasteten Bereich
-                const double dd = 1 + s[S_dist] * s[S_dist] * 24, b = .18 * s[S_dist], tb = T(b), mx = std::min(1.0, s[S_dist] * 8), g = 1.1 / std::pow(dd, .42);
+            if (gs[G_dist] > .002) { // Stereo-Analogverzerrung im überabgetasteten Bereich
+                const double dd = 1 + gs[G_dist] * gs[G_dist] * 24, b = .18 * gs[G_dist], tb = T(b), mx = std::min(1.0, gs[G_dist] * 8), g = 1.1 / std::pow(dd, .42);
                 for (int j = 0; j < osn; ++j) { const double a = tl[j], c = tr[j]; tl[j] = a + ((T(a * dd + b) - tb) * g - a) * mx; tr[j] = c + ((T(c * dd + b) - tb) * g - c) * mx; }
             }
             double yl = 0, yr = 0;
@@ -210,8 +246,8 @@ public:
                 for (int q = 0; q < Lh; ++q) { yl += hp[q] * xl[q]; yr += hp[q] * xr[q]; }
             }
             fxA(yl, yr); fxB(yl, yr);
-            const double hiss = an * 4e-5; yl += (rnd() - .5) * hiss; yr += (rnd() - .5) * hiss;
-            const double gain = s[S_vol] * s[S_vol] * 1.8 * std::pow(10.0, s[S_plev] / 20);
+            const double hiss = Ls[0].p[analog] * 4e-5; yl += (rnd() - .5) * hiss; yr += (rnd() - .5) * hiss;
+            const double gain = gs[G_vol] * gs[G_vol] * 1.8;
             double out[2] = { yl, yr };
             for (int c = 0; c < 2; ++c) {
                 double yd = out[c] - dx[c] + .9995 * dy[c]; if (std::abs(yd) < 1e-20) yd = 0; dx[c] = out[c]; dy[c] = yd;
@@ -225,7 +261,7 @@ public:
 
 private:
     struct Voice {
-        int i = 0, note = 60; double vel = 1; bool gate = false, act = false, held = false; double age = 0;
+        int i = 0, layer = 0, note = 60; double vel = 1; bool gate = false, act = false, held = false; double age = 0;
         double pitch = 60, tgt = 60, uo = 0, p1 = 0, p2 = 0, sq = 1, sd = 0, o1d = 0, o2d = 0;
         double fe = 0, ae = 0; int fst = 0, ast = 0;
         double s0 = 0, s1 = 0, s2 = 0, s3 = 0, h1 = 0, h2 = 0, fb = 0, da = 0, db = 0, dc = 0, ta = 0, tb = 0, tc = 0, ja = 0, jb = 0, nl = 0, e1 = 0, e2 = 0, e3 = 0;
@@ -233,20 +269,36 @@ private:
     };
     struct Lfo { double ph = 0, sh = 0, o = 0; };
     struct Wt { double t, s, q, pw; };
-    enum { S_lcut, S_res, S_drive, S_m1, S_msub, S_m2, S_mnoise, S_mfb, S_o1wave, S_o2wave, S_o2freq, S_vol, S_feg, S_kbd,
-           S_lhcut, S_hres, S_henv, S_pmfe, S_pmo2, S_dist, S_spread, S_plev, S_fxam, S_fxad, S_fxbm, S_fxbf, S_fxbt, S_fxar, NS };
-
-    double target(int i) const {
+    enum { S_lcut, S_res, S_drive, S_m1, S_msub, S_m2, S_mnoise, S_mfb, S_o1wave, S_o2wave, S_o2freq, S_feg, S_kbd,
+           S_lhcut, S_hres, S_henv, S_pmfe, S_pmo2, S_plev, NSL };
+    enum { G_vol, G_dist, G_spread, G_fxam, G_fxad, G_fxbm, G_fxbf, G_fxbt, G_fxar, NSG };
+    struct Layer {
+        double p[NUM_PARAMS] = {}; double lcut = 10, lhcut = 4.3; double s[NSL] = {};
+        double cfa = 0, cfd = 0, cfr = 0, caa = 0, cad = 0, car = 0, gc = 1;
+        Lfo L1, L2 { .25, 0, 0 }; double lP = 0, lF = 0, lW = 0;
+    };
+    static double lTarget(const Layer& L, int i) {
+        const double* p = L.p;
         switch (i) {
-            case S_lcut: return lcut; case S_res: return p[res]; case S_drive: return p[drive]; case S_m1: return p[m1];
+            case S_lcut: return L.lcut; case S_res: return p[res]; case S_drive: return p[drive]; case S_m1: return p[m1];
             case S_msub: return p[msub]; case S_m2: return p[m2]; case S_mnoise: return p[mnoise]; case S_mfb: return p[mfb];
             case S_o1wave: return p[o1wave]; case S_o2wave: return p[o2wave]; case S_o2freq: return p[o2freq];
-            case S_vol: return p[vol]; case S_feg: return p[feg]; case S_kbd: return p[kbd];
-            case S_lhcut: return lhcut; case S_hres: return p[hres]; case S_henv: return p[henv]; case S_pmfe: return p[pmfe];
-            case S_pmo2: return p[pmo2]; case S_dist: return p[dist]; case S_spread: return p[spread]; case S_plev: return p[plev];
-            case S_fxam: return p[fxam]; case S_fxad: return p[fxad]; case S_fxbm: return p[fxbm]; case S_fxbf: return p[fxbf];
-            case S_fxbt: return p[fxbt]; default: return p[fxar];
+            case S_feg: return p[feg]; case S_kbd: return p[kbd];
+            case S_lhcut: return L.lhcut; case S_hres: return p[hres]; case S_henv: return p[henv]; case S_pmfe: return p[pmfe];
+            case S_pmo2: return p[pmo2]; default: return p[plev];
         }
+    }
+    double gTarget(int i) const {
+        switch (i) {
+            case G_vol: return p[vol]; case G_dist: return p[dist]; case G_spread: return p[spread];
+            case G_fxam: return p[fxam]; case G_fxad: return p[fxad]; case G_fxbm: return p[fxbm]; case G_fxbf: return p[fxbf];
+            case G_fxbt: return p[fxbt]; default: return p[fxar];
+        }
+    }
+    void snap() {
+        for (int q = 0; q < NSG; ++q) gs[q] = gTarget(q);
+        for (auto& L : Ls) for (int q = 0; q < NSL; ++q) L.s[q] = lTarget(L, q);
+        inited = true;
     }
     static inline double T(double x) { return x < -3 ? -1 : x > 3 ? 1 : x * (27 + x * x) / (27 + 9 * x * x); }
     static inline double G(double x) { const double a = x * x; return a < 9 ? (27 + a) / (27 + 9 * a) : 1 / std::sqrt(a); }
@@ -287,11 +339,12 @@ private:
         const double r = w == 0 ? 1 - 4 * std::abs(t - .5) : w == 1 ? (t < .5 ? 1 : -1) : w == 2 ? 1 - 2 * t : w == 3 ? 2 * t - 1 : L.sh;
         L.o += (r - L.o) * .08; return L.o;
     }
-    void recalc() {
+    void recalc(Layer& L) {
         auto c = [&](double t, double f) { return 1 - std::exp(-f / (std::max(t, 1e-4) * sr)); };
-        cfa = c(p[fa], 1.4663); cfd = c(p[fd], 3.5); cfr = c(p[fr], 3.5);
-        caa = c(p[aa], 1.4663); cad = c(p[ad], 3.5); car = c(p[ar], 3.5);
-        gc = p[gon] > .5 ? c(p[glide], 3) : 1;
+        const double* p = L.p;
+        L.cfa = c(p[fa], 1.4663); L.cfd = c(p[fd], 3.5); L.cfr = c(p[fr], 3.5);
+        L.caa = c(p[aa], 1.4663); L.cad = c(p[ad], 3.5); L.car = c(p[ar], 3.5);
+        L.gc = p[gon] > .5 ? c(p[glide], 3) : 1;
     }
     void setOS(int n) {
         if (n < 1 || n == osN) return;
@@ -333,7 +386,7 @@ private:
     static double tri(double x) { return 1 - 4 * std::abs((x - std::floor(x)) - .5); }
     void fxA(double& L, double& R) {
         const int t = (int) p[fxa]; if (!t) return;
-        const double m = s[S_fxam], rate = s[S_fxar], dep = s[S_fxad]; const int cm = cz - 1;
+        const double m = gs[G_fxam], rate = gs[G_fxar], dep = gs[G_fxad]; const int cm = cz - 1;
         cph += rate / sr; if (cph >= 1) cph -= 1;
         if (t == 1) { // Chorus (BBD-artig)
             const double a = tri(cph), b = tri(cph + .5), base = .0072 * sr, d = .0048 * sr * dep;
@@ -358,9 +411,9 @@ private:
     }
     void fxB(double& L, double& R) {
         const int t = (int) p[fxb]; if (!t) return;
-        const double m = s[S_fxbm], fb = s[S_fxbf];
+        const double m = gs[G_fxbm], fb = gs[G_fxbf];
         if (t == 1) { // Ping-Pong-Delay
-            const int dm = dz - 1; const double want = std::clamp(s[S_fxbt], .02, 1.5) * sr; dt += (want - dt) * .0004;
+            const int dm = dz - 1; const double want = std::clamp(gs[G_fxbt], .02, 1.5) * sr; dt += (want - dt) * .0004;
             dph += .35 / sr; if (dph >= 1) dph -= 1; const double wob = std::sin(2 * M_PI * dph) * sr * .0004;
             const double yl = rd(dL, dm, dw, dt + wob), yr = rd(dR, dm, dw, dt - wob);
             dlpL += (yl - dlpL) * .32; dlpR += (yr - dlpR) * .32;
@@ -370,7 +423,7 @@ private:
             L = L + yl * m; R = R + yr * m; return;
         }
         const bool hall = t == 3; const int pm = pz - 1;
-        pd[pw] = (L + R) * .5; double x = pd[(pw - (int) std::floor(std::clamp(s[S_fxbt] * .12, 0.0, .12) * sr)) & pm]; pw = (pw + 1) & pm;
+        pd[pw] = (L + R) * .5; double x = pd[(pw - (int) std::floor(std::clamp(gs[G_fxbt] * .12, 0.0, .12) * sr)) & pm]; pw = (pw + 1) & pm;
         for (auto& a : adf) { const int bm = (int) a.b.size() - 1; const double dd = a.b[(a.w - a.n) & bm], y = -.6 * x + dd; a.b[a.w] = x + .6 * y; a.w = (a.w + 1) & bm; x = y; }
         const int rm = rz - 1; const double sc = hall ? 2.1 : 1, rt = hall ? 1.2 + fb * fb * 10 : .3 + fb * 2.4, damp = hall ? .32 : .45;
         rph += .6 / sr; if (rph >= 1) rph -= 1; const double mo = std::sin(2 * M_PI * rph) * sr * .0008;
@@ -425,10 +478,19 @@ private:
 
     // ---------------- Stimmenzuteilung ----------------
     void von(int n, double velocity) {
-        if ((int) p[mode] == 0) {
+        const int md = (int) p[mode];
+        if (md == 0 || md == 3) {
+            const int N = md == 3 ? std::clamp((int) p[mvoices], 1, NL) : NV;
             Voice* v = nullptr;
-            for (auto& x : V) if (x.gate && x.note == n) { v = &x; break; }
-            if (!v) { double best = 1e300; for (auto& x : V) { double sc = !x.act ? x.age - 1e12 : !x.gate ? x.age - 1e9 : x.age; if (sc < best) { best = sc; v = &x; } } }
+            for (int i = 0; i < N; ++i) if (V[(size_t) i].gate && V[(size_t) i].note == n) { v = &V[(size_t) i]; break; }
+            if (!v && md == 3) { // Multi: reihum, freie Stimme bevorzugt
+                for (int k = 0; k < N && !v; ++k) { auto& x = V[(size_t) ((rr + k) % N)]; if (!x.act) v = &x; }
+                for (int k = 0; k < N && !v; ++k) { auto& x = V[(size_t) ((rr + k) % N)]; if (!x.gate) v = &x; }
+                if (!v) v = &V[(size_t) (rr % N)];
+                rr = (v->i + 1) % N;
+            }
+            if (!v) { double best = 1e300; for (int i = 0; i < N; ++i) { auto& x = V[(size_t) i]; double sc = !x.act ? x.age - 1e12 : !x.gate ? x.age - 1e9 : x.age; if (sc < best) { best = sc; v = &x; } } }
+            v->layer = md == 3 ? v->i : 0;
             start(*v, n, velocity, 0, true);
         } else {
             bool leg = stack.size > 0;
@@ -438,18 +500,19 @@ private:
         last = n;
     }
     void voff(int n) {
-        if ((int) p[mode] == 0) { for (auto& v : V) if (v.gate && v.note == n) { if (sus) v.held = true; else rel(v); } return; }
+        const int md = (int) p[mode];
+        if (md == 0 || md == 3) { for (auto& v : V) if (v.gate && v.note == n) { if (sus) v.held = true; else rel(v); } return; }
         const int top = stack.size ? stack.n[stack.size - 1] : -1;
         stack.remove(n);
         if (stack.size) { if (top == n) { const int m = stack.n[stack.size - 1]; mono(m, V[0].vel, false); last = m; } }
         else for (auto& v : V) if (v.gate) { if (sus) v.held = true; else rel(v); }
     }
     void mono(int n, double velocity, bool trig) {
-        if ((int) p[mode] == 1) start(V[0], n, velocity, 0, trig);
-        else for (int i = 0; i < NV; ++i) start(V[i], n, velocity, ((double) i / (NV - 1) - .5) * 2 * p[udet], trig);
+        if ((int) p[mode] == 1) { V[0].layer = 0; start(V[0], n, velocity, 0, trig); }
+        else for (int i = 0; i < NV; ++i) { V[(size_t) i].layer = 0; start(V[(size_t) i], n, velocity, ((double) i / (NV - 1) - .5) * 2 * p[udet], trig); }
     }
     void start(Voice& v, int n, double velocity, double uo, bool trig) {
-        if (p[gon] < .5) v.pitch = n; else if (!v.act) v.pitch = last;
+        if (Ls[(size_t) v.layer].p[gon] < .5) v.pitch = n; else if (!v.act) v.pitch = last;
         v.tgt = n; v.note = n; v.uo = uo; v.vel = velocity; v.gate = true; v.held = false; v.act = true; v.age = ++age;
         if (trig || v.ast == 0 || v.ast == 3) { v.fst = 1; v.ast = 1; }
     }
@@ -457,11 +520,10 @@ private:
 
     Rng rnd { 0x4B61736B };
     double sr = 48000, fO = 192000, sa = 0, dp = 0, dk = 0, cmax = 26000, ea = 1;
-    double p[NUM_PARAMS] = {}; double lcut = 10, lhcut = 4.3; double s[NS] = {};
-    double cfa = 0, cfd = 0, cfr = 0, caa = 0, cad = 0, car = 0, gc = 1;
+    double p[NUM_PARAMS] = {}; double gs[NSG] = {};
+    std::array<Layer, NL> Ls {}; int rr = 0;
     int osN = 0; std::vector<double> h, bl, br, tl, tr; int bp = 0;
     std::array<Voice, NV> V = makeVoices();
-    Lfo L1, L2 { .25, 0, 0 };
     double bend = 0, mw = 0; bool sus = false; NoteList stack; double age = 0; int last = 60;
     double dx[2] = {}, dy[2] = {}; bool inited = false;
     // Arp
