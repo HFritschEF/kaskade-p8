@@ -13,10 +13,12 @@ if ! xcode-select -p >/dev/null 2>&1; then
 fi
 
 CMAKE=$(command -v cmake || true)
+[ -z "$CMAKE" ] && [ -x "$HOME/.kaskade-tools/bin/cmake" ] && CMAKE="$HOME/.kaskade-tools/bin/cmake"
 if [ -z "$CMAKE" ]; then
-  echo "CMake fehlt – installiere es lokal für deinen Benutzer (pip, ca. 30 MB) ..."
-  python3 -m pip install --user --quiet cmake
-  CMAKE="$(python3 -m site --user-base)/bin/cmake"
+  echo "CMake fehlt – installiere es in eine eigene Umgebung (~/.kaskade-tools, ca. 30 MB) ..."
+  python3 -m venv "$HOME/.kaskade-tools"
+  "$HOME/.kaskade-tools/bin/python" -m pip install --quiet --upgrade pip cmake
+  CMAKE="$HOME/.kaskade-tools/bin/cmake"
 fi
 "$CMAKE" --version | head -1
 
