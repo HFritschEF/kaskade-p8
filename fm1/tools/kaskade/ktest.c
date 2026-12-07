@@ -53,7 +53,5 @@ int main(int argc,char**argv){ (void)argv;
   kaskade_preset_load(5,-1); kaskade_track_set(3); int r=kaskade_store(7); kaskade_preset_load(0,-1); kaskade_track_set(1);
   int r2=kaskade_load(7); printf("Speichern %d, Laden %d, Spur %u, Name %.12s\n",r,r2,kaskade_track(),kaskade_patch_get()->name);
   printf("Leerer Platz: %d, Spur %u\n",kaskade_load(9),kaskade_track());
-  char t[12]; kaskade_layer_text(KL_CUT,75,t); printf("Anzeige Cutoff 75: %s; ",t); kaskade_layer_text(KL_FEG,80,t); printf("FEG: %s; ",t);
-  kaskade_layer_text(KL_AA,15,t); printf("Attack: %s; ",t); kaskade_layer_text(KL_LEVEL,40,t); printf("Level: %s\n",t);
   return 0;
 }

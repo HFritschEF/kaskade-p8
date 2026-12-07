@@ -49,13 +49,11 @@ static void k_value(unsigned col, const char **label, char value[12])
         else { *label = "PRESET"; decimal(value, (int)k_sel + 1, 2); }
         return;
     }
-    if (p >= 64) {
-        *label = kaskade_global_param(p - 64)->name;
-        kaskade_global_text(p - 64, kp->g[p - 64], value);
-    } else {
-        *label = kaskade_layer_param(p)->name;
-        kaskade_layer_text(p, kp->l[k_layer()][p], value);
-    }
+    /* Auswahl mit Namen, sonst Reglerwert 0..max */
+    const fm1_param_t *d = p >= 64 ? kaskade_global_param(p - 64) : kaskade_layer_param(p);
+    unsigned v = p >= 64 ? kp->g[p - 64] : kp->l[k_layer()][p];
+    *label = d->name;
+    if (d->names) strcpy(value, d->names[v <= d->max ? v : 0]); else decimal(value, (int)v, 1);
 }
 static void k_sync_browser(void)
 {

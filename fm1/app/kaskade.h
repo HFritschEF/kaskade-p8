@@ -38,9 +38,6 @@ struct kaskade_patch {
 void kaskade_init(void);
 const fm1_param_t *kaskade_layer_param(unsigned p);
 const fm1_param_t *kaskade_global_param(unsigned p);
-/* Wertanzeige in Einheiten (Hz, ms, dB …), höchstens 11 Zeichen */
-void kaskade_layer_text(unsigned p, unsigned value, char out[12]);
-void kaskade_global_text(unsigned p, unsigned value, char out[12]);
 const struct kaskade_patch *kaskade_patch_get(void);
 void kaskade_patch_set(const struct kaskade_patch *p);
 /* layer < 0: alle Stimmen-Ebenen */

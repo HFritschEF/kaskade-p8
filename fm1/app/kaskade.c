@@ -106,34 +106,6 @@ static KC float v_fxrate(unsigned v) { return 0.05f * kpow(200.0f, (float)v / 12
 static KC float v_glide(unsigned v) { return v ? 0.005f * kpow(600.0f, (float)(v - 1) / 99.0f) : 0.0f; }
 static KC float v_drive(unsigned v) { return kpow(12.0f, (float)v / 100.0f); }
 
-static KC void put_int(char *out, int v)
-{
-    char tmp[12]; unsigned n = 0, neg = v < 0; unsigned u = (unsigned)(neg ? -v : v);
-    do { tmp[n++] = (char)('0' + u % 10U); u /= 10U; } while (u && n < 10);
-    unsigned k = 0; if (neg) out[k++] = '-';
-    while (n) out[k++] = tmp[--n];
-    out[k] = 0;
-}
-
-KC void kaskade_layer_text(unsigned p, unsigned v, char out[12])
-{
-    /* Auswahl-Parameter mit Namen, alle anderen als Reglerwert (0..max) */
-    out[0] = 0;
-    if (p >= KL_COUNT) return;
-    const fm1_param_t *d = &layer_params[p];
-    if (v > d->max) v = d->max;
-    if (d->names) { strncpy(out, d->names[v], 11); out[11] = 0; }
-    else put_int(out, (int)v);
-}
-KC void kaskade_global_text(unsigned p, unsigned v, char out[12])
-{
-    out[0] = 0;
-    if (p >= KG_COUNT) return;
-    const fm1_param_t *d = &global_params[p];
-    if (v > d->max) v = d->max;
-    if (d->names) { strncpy(out, d->names[v], 11); out[11] = 0; }
-    else put_int(out, (int)v);
-}
 
 /* ======================================================================
  * Abgeleitete Werte (Control schreibt, Audio liest; float-Wörter sind atomar)
