@@ -54,25 +54,37 @@ jobs:
               if ($hit) { return $hit }
             }
           }
-          $roots = @('C:\JL', "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA")
-          $tries = @(
-            @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\JL'),   # Inno Setup
-            @('/S','/D=C:\JL')                                                      # NSIS
-          )
-          $hit = $null
-          foreach ($a in $tries) {
-            Write-Host "Installer still starten: $a"
-            $p = Start-Process $exe -ArgumentList $a -PassThru
-            if (!$p.WaitForExit(900000)) { $p.Kill(); Write-Host 'Zeitüberschreitung' }
-            $hit = Find-Pi32 @('C:\JL'); if ($hit) { break }
+          $x = Join-Path $env:RUNNER_TEMP 'jlx'
+          Write-Host '--- Installer-Typ ---'
+          7z l $exe | Select-Object -First 25 | ForEach-Object { Write-Host $_ }
+          # 1. Entpacken mit 7-Zip (NSIS, auch verschachtelte Archive)
+          7z x $exe "-o$x" -y | Out-Null
+          for ($round = 0; $round -lt 2; $round++) {
+            Get-ChildItem $x -Recurse -Include *.7z,*.zip,*.cab,*.exe -ErrorAction SilentlyContinue |
+              Where-Object { $_.Length -gt 1MB -and !(Test-Path ($_.FullName + '_x')) } |
+              ForEach-Object { 7z x $_.FullName "-o$($_.FullName)_x" -y | Out-Null }
           }
-          if (!$hit) { $hit = Find-Pi32 $roots }
+          $hit = Find-Pi32 @($x)
+          # 2. Inno Setup: innoextract
           if (!$hit) {
-            Write-Host 'Entpacken mit 7-Zip versuchen'
-            $x = Join-Path $env:RUNNER_TEMP 'jlx'
-            7z x $exe "-o$x" -y | Out-Null
-            Get-ChildItem $x -Recurse -Include *.7z,*.zip,*.exe -ErrorAction SilentlyContinue | ForEach-Object { 7z x $_.FullName "-o$($_.FullName)_x" -y | Out-Null }
-            $hit = Find-Pi32 @($x)
+            Write-Host 'innoextract versuchen'
+            choco install innoextract -y --no-progress | Out-Null
+            $y = Join-Path $env:RUNNER_TEMP 'jly'
+            innoextract -s -d $y $exe
+            $hit = Find-Pi32 @($y)
+          }
+          # 3. Stille Installation mit kurzer Zeitgrenze
+          if (!$hit) {
+            foreach ($a in @(@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\JL'), @('/S','/D=C:\JL'))) {
+              $p = Start-Process $exe -ArgumentList $a -PassThru
+              if (!$p.WaitForExit(240000)) { $p.Kill() }
+              $hit = Find-Pi32 @('C:\JL', "$env:ProgramFiles", "${env:ProgramFiles(x86)}"); if ($hit) { break }
+            }
+          }
+          if (!$hit) {
+            Write-Host '--- gefundene clang.exe ---'
+            Get-ChildItem $x, 'C:\JL' -Recurse -Filter clang.exe -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName (Get-FileHash $_.FullName).Hash }
+            Get-ChildItem $x -Recurse -ErrorAction SilentlyContinue | Select-Object -First 60 | ForEach-Object { Write-Host $_.FullName $_.Length }
           }
           if (!$hit) { throw 'clang.exe der Toolchain 2.5.3 nicht gefunden' }
           $pi32 = Split-Path (Split-Path $hit.FullName)
