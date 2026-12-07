@@ -24,6 +24,24 @@ jobs:
           grep -q "NaN 0" ktest.log
           grep -q "Maske nach 6 Noten: 3f" ktest.log
 
+  baseline:
+    # einmalig: Größe der unveränderten FM1-Open-Firmware als Vergleich
+    runs-on: windows-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Upstream holen und bauen
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/m-vave/fm1_open up
+          $exe = Join-Path $env:RUNNER_TEMP 'jl253.exe'
+          Invoke-WebRequest -Uri 'https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe' -OutFile $exe -TimeoutSec 1200
+          choco install innoextract -y --no-progress | Out-Null
+          innoextract -s -d (Join-Path $env:RUNNER_TEMP 'jly') $exe
+          $c = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'jly') -Recurse -Filter clang.exe | Select-Object -First 1
+          $env:FM1_PI32_TOOLCHAIN = Split-Path (Split-Path $c.FullName)
+          cd up
+          cmd /c "set PSModulePath=& powershell -NoProfile -ExecutionPolicy Bypass -File sdk\Build.ps1 -FirmwareOnly" 2>&1 | Select-String "app image|fits|Firmware"
+
   firmware:
     needs: engine-test
     runs-on: windows-latest
