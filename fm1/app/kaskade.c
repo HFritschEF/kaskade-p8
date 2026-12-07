@@ -20,6 +20,12 @@
 #else
 #define KAI static inline __attribute__((always_inline))
 #endif
+/* Steuerungs-Code klein halten: der Programmspeicher des FM-1 ist knapp. */
+#if defined(__clang__)
+#define KC __attribute__((minsize, noinline))
+#else
+#define KC __attribute__((noinline))
+#endif
 #define KSR 44100.0f
 #define CTRL 8              /* Steuerrate: alle 8 Samples */
 #define PI_F 3.14159265f
@@ -57,7 +63,7 @@ const fm1_param_t *kaskade_layer_param(unsigned p) { return p < KL_COUNT ? &laye
 const fm1_param_t *kaskade_global_param(unsigned p) { return p < KG_COUNT ? &global_params[p] : 0; }
 
 /* Eigene Mathematik: die FM-1-libc hat keine float-Funktionen (powf, expf …). */
-static float kexp2(float x)
+static KC float kexp2(float x)
 {
     if (x < -60.0f) return 0.0f;
     if (x > 60.0f) x = 60.0f;
@@ -66,7 +72,7 @@ static float kexp2(float x)
     union { float f; int32_t i; } u; u.i = (i + 127) << 23;
     return p * u.f;
 }
-static float klog2(float x)
+static KC float klog2(float x)
 {
     if (x <= 0.0f) return -60.0f;
     union { float f; int32_t i; } u; u.f = x;
@@ -75,27 +81,27 @@ static float klog2(float x)
     float ln = 2.0f * t * (1.0f + t2 * (0.333333f + t2 * (0.2f + t2 * (0.142857f + t2 * 0.111111f))));
     return (float)e + ln * 1.442695f;
 }
-static float kpow(float a, float b) { return kexp2(b * klog2(a)); }
-static float kexpm1n(float a) /* 1 - e^-a für a >= 0, auch für sehr kleine a genau */
+static KC float kpow(float a, float b) { return kexp2(b * klog2(a)); }
+static KC float kexpm1n(float a) /* 1 - e^-a für a >= 0, auch für sehr kleine a genau */
 {
     if (a < 0.1f) return a * (1.0f - a * (0.5f - a * (0.1666667f - a * 0.0416667f)));
     return 1.0f - kexp2(-a * 1.442695f);
 }
-static float ksin(float x) /* x in [0, pi/2] */
+static KC float ksin(float x) /* x in [0, pi/2] */
 {
     float x2 = x * x;
     return x * (1.0f - x2 * (0.1666667f - x2 * (0.00833333f - x2 * (0.000198413f - x2 * 2.7557e-6f))));
 }
-static float kcos(float x) { return ksin(1.5707963f - x); }
+static KC float kcos(float x) { return ksin(1.5707963f - x); }
 /* Reglerstellung → physikalischer Wert (Control-Task) */
-static float v_cut(unsigned v) { return 20.0f * kpow(1000.0f, (float)v / 127.0f); }
-static float v_time(unsigned v) { return 0.001f * kpow(10000.0f, (float)v / 127.0f); }
-static float v_lrate(unsigned v) { return 0.05f * kpow(1600.0f, (float)v / 127.0f); }
-static float v_fxrate(unsigned v) { return 0.05f * kpow(200.0f, (float)v / 127.0f); }
-static float v_glide(unsigned v) { return v ? 0.005f * kpow(600.0f, (float)(v - 1) / 99.0f) : 0.0f; }
-static float v_drive(unsigned v) { return kpow(12.0f, (float)v / 100.0f); }
+static KC float v_cut(unsigned v) { return 20.0f * kpow(1000.0f, (float)v / 127.0f); }
+static KC float v_time(unsigned v) { return 0.001f * kpow(10000.0f, (float)v / 127.0f); }
+static KC float v_lrate(unsigned v) { return 0.05f * kpow(1600.0f, (float)v / 127.0f); }
+static KC float v_fxrate(unsigned v) { return 0.05f * kpow(200.0f, (float)v / 127.0f); }
+static KC float v_glide(unsigned v) { return v ? 0.005f * kpow(600.0f, (float)(v - 1) / 99.0f) : 0.0f; }
+static KC float v_drive(unsigned v) { return kpow(12.0f, (float)v / 100.0f); }
 
-static void put_int(char *out, int v)
+static KC void put_int(char *out, int v)
 {
     char tmp[12]; unsigned n = 0, neg = v < 0; unsigned u = (unsigned)(neg ? -v : v);
     do { tmp[n++] = (char)('0' + u % 10U); u /= 10U; } while (u && n < 10);
@@ -103,7 +109,7 @@ static void put_int(char *out, int v)
     while (n) out[k++] = tmp[--n];
     out[k] = 0;
 }
-static void fmt_num(char out[12], float x, const char *unit)
+static KC void fmt_num(char out[12], float x, const char *unit)
 {
     /* 1–3 signifikante Stellen ohne printf */
     char b[12]; unsigned k = 0;
@@ -115,12 +121,12 @@ static void fmt_num(char out[12], float x, const char *unit)
     for (unsigned i = 0; unit[i] && k < 11; ++i) out[k++] = unit[i];
     out[k] = 0;
 }
-static void fmt_hz(char out[12], float hz) { if (hz >= 1000.0f) fmt_num(out, hz / 1000.0f, "K"); else fmt_num(out, hz, "HZ"); }
-static void fmt_sec(char out[12], float s) { if (s < 1.0f) fmt_num(out, s * 1000.0f, "MS"); else fmt_num(out, s, "S"); }
-static void fmt_pct(char out[12], int v) { put_int(out, v); }
-static void fmt_bip(char out[12], int v) { if (v > 0) { out[0] = '+'; put_int(out + 1, v); } else put_int(out, v); }
+static KC void fmt_hz(char out[12], float hz) { if (hz >= 1000.0f) fmt_num(out, hz / 1000.0f, "K"); else fmt_num(out, hz, "HZ"); }
+static KC void fmt_sec(char out[12], float s) { if (s < 1.0f) fmt_num(out, s * 1000.0f, "MS"); else fmt_num(out, s, "S"); }
+static KC void fmt_pct(char out[12], int v) { put_int(out, v); }
+static KC void fmt_bip(char out[12], int v) { if (v > 0) { out[0] = '+'; put_int(out + 1, v); } else put_int(out, v); }
 
-void kaskade_layer_text(unsigned p, unsigned v, char out[12])
+KC void kaskade_layer_text(unsigned p, unsigned v, char out[12])
 {
     out[0] = 0;
     if (p >= KL_COUNT) return;
@@ -148,7 +154,7 @@ void kaskade_layer_text(unsigned p, unsigned v, char out[12])
     default: fmt_pct(out, (int)v); return;
     }
 }
-void kaskade_global_text(unsigned p, unsigned v, char out[12])
+KC void kaskade_global_text(unsigned p, unsigned v, char out[12])
 {
     out[0] = 0;
     if (p >= KG_COUNT) return;
@@ -184,8 +190,8 @@ static struct global_dsp GD;
 static struct kaskade_patch patch;
 static volatile unsigned k_track = KASKADE_NONE, k_muted;
 
-static float coef(float seconds, float k) { return kexpm1n(k / ((seconds < 1e-4f ? 1e-4f : seconds) * KSR)); }
-static void derive_layer(unsigned l)
+static KC float coef(float seconds, float k) { return kexpm1n(k / ((seconds < 1e-4f ? 1e-4f : seconds) * KSR)); }
+static KC void derive_layer(unsigned l)
 {
     const uint8_t *v = patch.l[l];
     struct layer_dsp d;
@@ -215,7 +221,7 @@ static void derive_layer(unsigned l)
     d.gain = kpow(10.0f, ((float)v[KL_LEVEL] - 48.0f) / 40.0f);
     LD[l] = d;
 }
-static void derive_global(void)
+static KC void derive_global(void)
 {
     const uint8_t *g = patch.g;
     GD.mode = g[KG_MODE]; GD.mvoices = 4 + g[KG_MVOICES]; GD.fx = g[KG_FX];
@@ -261,14 +267,14 @@ KAI float blamp(float t, float dt)
     return 0.0f;
 }
 struct wv { float t, s, q, pw; };
-KAI void weights(float w, struct wv *o)
+static KA void weights(float w, struct wv *o)
 {
     if (w < 0) w = 0; else if (w > 3.0f) w = 3.0f;
     if (w < 1.0f) { o->t = 1.0f - w; o->s = w; o->q = 0; o->pw = 0.5f; }
     else if (w < 2.0f) { o->t = 0; o->s = 2.0f - w; o->q = w - 1.0f; o->pw = 0.5f; }
     else { o->t = 0; o->s = 0; o->q = 1.0f; o->pw = 0.5f - 0.42f * (w - 2.0f); }
 }
-KAI float osc(float t, float dt, const struct wv *w, int ns)
+static KA float osc(float t, float dt, const struct wv *w, int ns)
 {
     float y = 0;
     if (w->t > 0) y += w->t * (2.0f * (t < 0.5f ? 1.0f - 2.0f * t : 2.0f * t - 1.0f) - 1.0f
@@ -277,7 +283,7 @@ KAI float osc(float t, float dt, const struct wv *w, int ns)
     if (w->q > 0) y += w->q * ((t < w->pw ? 1.0f : -1.0f) + (ns ? 0.0f : blep(t, dt)) - blep(fr(t + 1.0f - w->pw), dt) + 1.0f - 2.0f * w->pw);
     return y;
 }
-KAI float naive(float t, const struct wv *w)
+static KA float naive(float t, const struct wv *w)
 {
     return w->t * (2.0f * (t < 0.5f ? 1.0f - 2.0f * t : 2.0f * t - 1.0f) - 1.0f) + w->s * (2.0f * t - 1.0f)
          + w->q * ((t < w->pw ? 1.0f : -1.0f) + 1.0f - 2.0f * w->pw);
@@ -400,7 +406,7 @@ KA void kaskade_note(unsigned note, unsigned velocity)
 enum { QN = 64 };
 struct ring { volatile unsigned r, w; uint32_t d[QN]; };
 static struct ring rings[2];
-static void push(unsigned lane, uint32_t e)
+static KC void push(unsigned lane, uint32_t e)
 {
     struct ring *q = &rings[lane];
     unsigned w = q->w;
@@ -430,8 +436,8 @@ static KA void handle(uint32_t e)
     }
 }
 /* Ring 0: Control-Task, Ring 1: MIDI-Routing-Task */
-static void lane_post(uint32_t e) { push(0, e); }
-void kaskade_post(unsigned lane, const uint8_t *m, size_t n)
+static KC void lane_post(uint32_t e) { push(0, e); }
+KC void kaskade_post(unsigned lane, const uint8_t *m, size_t n)
 {
     if (!m || !n || m[0] < 0x80 || m[0] >= 0xf0) return;
     uint32_t e = m[0] | ((n > 1 ? m[1] & 127U : 0U) << 8) | ((n > 2 ? m[2] & 127U : 0U) << 16);
@@ -625,7 +631,7 @@ unsigned kaskade_active_mask(void) { return active_mask; }
  * ====================================================================== */
 #include "kaskade_presets.inc"
 
-static void defaults(struct kaskade_patch *p)
+static KC void defaults(struct kaskade_patch *p)
 {
     for (unsigned i = 0; i < KG_COUNT; ++i) p->g[i] = global_params[i].def;
     for (unsigned l = 0; l < KASKADE_LAYERS; ++l) {
@@ -634,7 +640,7 @@ static void defaults(struct kaskade_patch *p)
     }
     memcpy(p->name, "INIT        ", 12);
 }
-void kaskade_init(void)
+KC void kaskade_init(void)
 {
     memset(V, 0, sizeof V);
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
@@ -645,8 +651,8 @@ void kaskade_init(void)
     kaskade_preset_load(0, -1);
 }
 const struct kaskade_patch *kaskade_patch_get(void) { return &patch; }
-static void derive_all(void) { derive_global(); for (unsigned l = 0; l < KASKADE_LAYERS; ++l) derive_layer(l); }
-void kaskade_patch_set(const struct kaskade_patch *p)
+static KC void derive_all(void) { derive_global(); for (unsigned l = 0; l < KASKADE_LAYERS; ++l) derive_layer(l); }
+KC void kaskade_patch_set(const struct kaskade_patch *p)
 {
     struct kaskade_patch c = *p;
     for (unsigned i = 0; i < KG_COUNT; ++i) if (c.g[i] > global_params[i].max) c.g[i] = global_params[i].def;
@@ -657,7 +663,7 @@ void kaskade_patch_set(const struct kaskade_patch *p)
     derive_all();
     if (mode_change) lane_post(1U << 24);
 }
-void kaskade_layer_value(int layer, unsigned p, unsigned value)
+KC void kaskade_layer_value(int layer, unsigned p, unsigned value)
 {
     if (p >= KL_COUNT) return;
     if (value > layer_params[p].max) value = layer_params[p].max;
@@ -665,13 +671,13 @@ void kaskade_layer_value(int layer, unsigned p, unsigned value)
         patch.l[l][p] = (uint8_t)value; derive_layer(l);
     }
 }
-void kaskade_layer_edit(int layer, unsigned p, int delta)
+KC void kaskade_layer_edit(int layer, unsigned p, int delta)
 {
     if (p >= KL_COUNT) return;
     int v = (int)patch.l[layer < 0 ? 0 : layer][p] + delta, mx = layer_params[p].max;
     kaskade_layer_value(layer, p, (unsigned)(v < 0 ? 0 : v > mx ? mx : v));
 }
-void kaskade_global_edit(unsigned p, int delta)
+KC void kaskade_global_edit(unsigned p, int delta)
 {
     if (p >= KG_COUNT) return;
     int v = (int)patch.g[p] + delta, mx = global_params[p].max;
@@ -680,7 +686,7 @@ void kaskade_global_edit(unsigned p, int delta)
     patch.g[p] = (uint8_t)nv; derive_global();
     if (p == KG_MODE || p == KG_MVOICES) lane_post(1U << 24);
 }
-void kaskade_copy_layer(unsigned from, int to)
+KC void kaskade_copy_layer(unsigned from, int to)
 {
     if (from >= KASKADE_LAYERS) return;
     for (unsigned l = to < 0 ? 0 : (unsigned)to; l < (to < 0 ? KASKADE_LAYERS : (unsigned)to + 1U); ++l) {
@@ -695,12 +701,12 @@ const char *kaskade_category_name(unsigned c) { return c < KP_CATEGORIES ? kp_ca
 unsigned kaskade_category_first(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].first : 0; }
 unsigned kaskade_category_size(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].size : 0; }
 const char *kaskade_preset_name(unsigned i) { return i < KP_COUNT ? kp_presets[i].name : ""; }
-unsigned kaskade_preset_category(unsigned i)
+KC unsigned kaskade_preset_category(unsigned i)
 {
     for (unsigned c = 0; c < KP_CATEGORIES; ++c) if (i >= kp_categories[c].first && i < kp_categories[c].first + kp_categories[c].size) return c;
     return 0;
 }
-void kaskade_preset_load(unsigned i, int layer)
+KC void kaskade_preset_load(unsigned i, int layer)
 {
     if (i >= KP_COUNT) return;
     const struct kp_preset *pr = &kp_presets[i];
@@ -721,7 +727,7 @@ void kaskade_preset_load(unsigned i, int layer)
 }
 
 KA unsigned kaskade_track(void) { return k_track; }
-void kaskade_track_set(unsigned t)
+KC void kaskade_track_set(unsigned t)
 {
     unsigned n = t < GROOVE_TRACKS ? t : KASKADE_NONE;
     if (n == k_track) return;
@@ -738,7 +744,7 @@ struct ks_record { uint32_t magic; uint8_t slot, track, version, pad; struct kas
 _Static_assert(sizeof(struct ks_record) * KS_PER_SECTOR <= FM1_FLASH_SECTOR_BYTES, "kaskade sector");
 static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 
-static int ks_space_free(void)
+static KC int ks_space_free(void)
 {
     /* Eine ältere, größere Sample-Bank darf nicht überschrieben werden. */
     uint32_t header[4];
@@ -747,7 +753,7 @@ static int ks_space_free(void)
     if (header[0] == 0x53314d46U && header[2] > GROOVE_KASKADE_OFFSET - GROOVE_SAMPLE_OFFSET) return GROOVE_PROJECT_TUNING_SPACE;
     return 0;
 }
-int kaskade_store(unsigned slot)
+KC int kaskade_store(unsigned slot)
 {
     if (slot >= GROOVE_PROJECT_SLOTS) return -1;
     if (fm1_flash_size() < GROOVE_FLASH_BYTES) return FM1_FLASH_UNAVAILABLE;
@@ -771,7 +777,7 @@ int kaskade_store(unsigned slot)
     if (!r) r = fm1_flash_write(addr, ks_sector, KS_PER_SECTOR * sizeof(struct ks_record));
     return r;
 }
-int kaskade_load(unsigned slot)
+KC int kaskade_load(unsigned slot)
 {
     if (slot >= GROOVE_PROJECT_SLOTS) return -1;
     struct ks_record rec;

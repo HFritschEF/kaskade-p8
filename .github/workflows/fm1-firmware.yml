@@ -98,7 +98,14 @@ jobs:
         run: |
           set PSModulePath=
           call build.bat --web || exit /b 1
-          call build.bat --package || exit /b 1
+          call build.bat --package
+          if errorlevel 1 (
+            echo --- Groesste Symbole im Programmspeicher ---
+            "%FM1_PI32_TOOLCHAIN%\bin\llvm-nm.exe" --size-sort -S build\dx7\sdk.elf > build\symbols.txt
+            powershell -NoProfile -Command "Get-Content build\symbols.txt | Select-Object -Last 40"
+            findstr /i "kaskade kp_" build\symbols.txt
+            exit /b 1
+          )
           type build\dx7\package-report.json
           dir build\official-web build\dx7\generated\*.fwsc
 
