@@ -92,15 +92,15 @@ jobs:
           "FM1_PI32_TOOLCHAIN=$pi32" >> $env:GITHUB_ENV
 
       - name: Firmware und Workbench bauen
+        shell: cmd
         env:
           FM1_SOURCE_URL: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
         run: |
-          .\build.bat --web
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\build.bat --package
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-Content build\dx7\package-report.json
-          Get-ChildItem build\official-web, build\dx7\generated\*.fwsc | Format-Table Name, Length
+          set PSModulePath=
+          call build.bat --web || exit /b 1
+          call build.bat --package || exit /b 1
+          type build\dx7\package-report.json
+          dir build\official-web build\dx7\generated\*.fwsc
 
       - name: Ergebnis hochladen
         uses: actions/upload-artifact@v4
