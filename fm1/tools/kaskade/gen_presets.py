@@ -51,14 +51,20 @@ def short(n):
         i = max(range(len(w)), key=lambda k: len(w[k])); w[i] = w[i][:len(w[i]) - 1]
     return ' '.join(w)[:12]
 
-cats, pres, names = [], [], set()
+# Auswahl für den FM-1 (Programmspeicher): Kategorie=Anzahl, in Bibliotheksreihenfolge
+KEEP = os.environ.get('KASKADE_KEEP') or open(os.path.join(here, 'keep.txt')).read().strip()
+quota = {k.strip().upper(): int(v) for k, v in (x.split('=') for x in KEEP.replace(',', ' ').split())}
+cats, pres, names, full = [], [], set(), 0
 for cname, plist in L.LIBRARY:
+    base = full; full += len(plist)
+    plist = plist[:quota.get(cname.upper(), 0)]
+    if not plist: continue
     cats.append((cname.upper(), len(pres), len(plist)))
-    for nm, v in plist:
+    for k0, (nm, v) in enumerate(plist):
         s = short(nm); k = 2
         while s in names: s = s[:10] + str(k); k += 1
         names.add(s)
-        lv = layer(v, cname, nm); lv[-1] = cl(lv[-1] + 2 * trim.get(str(len(pres)), 0), 0, 84)
+        lv = layer(v, cname, nm); lv[-1] = cl(lv[-1] + 2 * trim.get(str(base + k0), 0), 0, 84)
         pres.append((s, glob(v), lv))
 
 # Kompakt: je Preset nur die Abweichungen von den Grundwerten aus kaskade.c
