@@ -114,47 +114,16 @@ static KC void put_int(char *out, int v)
     while (n) out[k++] = tmp[--n];
     out[k] = 0;
 }
-static KC void fmt_num(char out[12], float x, const char *unit)
-{
-    /* eine Nachkommastelle unter 100, sonst ganzzahlig */
-    int neg = x < 0, t = (int)((neg ? -x : x) * 10.0f + 0.5f);
-    char *o = out; if (neg) *o++ = '-';
-    put_int(o, t >= 1000 ? (t + 5) / 10 : t / 10);
-    if (t < 1000) { o += strlen(o); *o++ = '.'; *o++ = (char)('0' + t % 10); *o = 0; }
-    strcat(out, unit);
-}
-static KC void fmt_hz(char out[12], float hz) { if (hz >= 1000.0f) fmt_num(out, hz / 1000.0f, "K"); else fmt_num(out, hz, "HZ"); }
-static KC void fmt_sec(char out[12], float s) { if (s < 1.0f) fmt_num(out, s * 1000.0f, "MS"); else fmt_num(out, s, "S"); }
-static KC void fmt_pct(char out[12], int v) { put_int(out, v); }
-static KC void fmt_bip(char out[12], int v) { if (v > 0) { out[0] = '+'; put_int(out + 1, v); } else put_int(out, v); }
 
 KC void kaskade_layer_text(unsigned p, unsigned v, char out[12])
 {
+    /* Auswahl-Parameter mit Namen, alle anderen als Reglerwert (0..max) */
     out[0] = 0;
     if (p >= KL_COUNT) return;
     const fm1_param_t *d = &layer_params[p];
     if (v > d->max) v = d->max;
-    if (d->names) { strncpy(out, d->names[v], 11); out[11] = 0; return; }
-    switch (p) {
-    case KL_O1WAVE: case KL_O2WAVE: {
-        static const char *const w[] = {"TRI", "SAW", "SQR", "PULSE"};
-        if (v % 20 == 0) { strcpy(out, w[v / 20]); return; }
-        fmt_num(out, (float)v / 20.0f, ""); return; }
-    case KL_O2FREQ: fmt_bip(out, (int)v - 7); strcat(out, " ST"); return;
-    case KL_O2FINE: fmt_bip(out, (int)v - 50); strcat(out, " CT"); return;
-    case KL_CUT: case KL_HCUT: if (p == KL_HCUT && v == 0) { strcpy(out, "OFF"); return; } fmt_hz(out, v_cut(v)); return;
-    case KL_DRIVE: fmt_num(out, v_drive(v), "X"); return;
-    case KL_KBD: put_int(out, (int)v * 2); strcat(out, "%"); return;
-    case KL_FEG: { int t = (int)v - 60; char b[12]; fmt_num(b, (float)(t < 0 ? -t : t) / 10.0f, " OC");
-        out[0] = t < 0 ? '-' : '+'; strcpy(out + 1, b); return; }
-    case KL_FA: case KL_FD: case KL_FR: case KL_AA: case KL_AD: case KL_AR: fmt_sec(out, v_time(v)); return;
-    case KL_LRATE: fmt_num(out, v_lrate(v), "HZ"); return;
-    case KL_GLIDE: if (!v) strcpy(out, "OFF"); else fmt_sec(out, v_glide(v)); return;
-    case KL_PMFE: case KL_PMO2: fmt_bip(out, ((int)v - 50) * 2); return;
-    case KL_LEVEL: { int h = (int)v - 48; char b[12]; fmt_num(b, (float)(h < 0 ? -h : h) / 2.0f, " DB");
-        out[0] = h < 0 ? '-' : '+'; strcpy(out + 1, b); return; }
-    default: fmt_pct(out, (int)v); return;
-    }
+    if (d->names) { strncpy(out, d->names[v], 11); out[11] = 0; }
+    else put_int(out, (int)v);
 }
 KC void kaskade_global_text(unsigned p, unsigned v, char out[12])
 {
@@ -162,10 +131,8 @@ KC void kaskade_global_text(unsigned p, unsigned v, char out[12])
     if (p >= KG_COUNT) return;
     const fm1_param_t *d = &global_params[p];
     if (v > d->max) v = d->max;
-    if (d->names) { strncpy(out, d->names[v], 11); out[11] = 0; return; }
-    if (p == KG_UDET) { put_int(out, (int)v); strcat(out, " CT"); return; }
-    if (p == KG_FXRATE) { fmt_num(out, v_fxrate(v), "HZ"); return; }
-    put_int(out, (int)v);
+    if (d->names) { strncpy(out, d->names[v], 11); out[11] = 0; }
+    else put_int(out, (int)v);
 }
 
 /* ======================================================================
@@ -546,7 +513,7 @@ static KA void render_voice(struct voice *v, float gv)
     }
 }
 
-KA void kaskade_render_add(int32_t *output)
+KA KS void kaskade_render_add(int32_t *output)
 {
     /* Ereignisse übernehmen */
     for (unsigned lane = 0; lane < 2; ++lane) {
