@@ -41,6 +41,7 @@ jobs:
           $env:FM1_PI32_TOOLCHAIN = Split-Path (Split-Path $c.FullName)
           cd up
           cmd /c "set PSModulePath=& powershell -NoProfile -ExecutionPolicy Bypass -File sdk\Build.ps1 -FirmwareOnly" 2>&1 | Select-String "app image|fits|Firmware"
+          & "$env:FM1_PI32_TOOLCHAIN\bin\llvm-nm.exe" --size-sort -S build\dx7\sdk.elf | ForEach-Object { "SYM $_" }
 
   firmware:
     needs: engine-test
@@ -120,8 +121,7 @@ jobs:
           if errorlevel 1 (
             echo --- Groesste Symbole im Programmspeicher ---
             "%FM1_PI32_TOOLCHAIN%\bin\llvm-nm.exe" --size-sort -S build\dx7\sdk.elf > build\symbols.txt
-            powershell -NoProfile -Command "Get-Content build\symbols.txt | Select-Object -Last 40"
-            findstr /i "kaskade kp_" build\symbols.txt
+            powershell -NoProfile -Command "Get-Content build\symbols.txt | ForEach-Object { 'SYM ' + $_ }"
             exit /b 1
           )
           type build\dx7\package-report.json
