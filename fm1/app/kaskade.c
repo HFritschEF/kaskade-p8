@@ -26,6 +26,11 @@
 #else
 #define KC __attribute__((noinline))
 #endif
+#if defined(__clang__)
+#define KS __attribute__((minsize))
+#else
+#define KS
+#endif
 #define KSR 44100.0f
 #define CTRL 8              /* Steuerrate: alle 8 Samples */
 #define PI_F 3.14159265f
@@ -40,7 +45,7 @@ static const char *const n_lfo[] = {"TRI", "SQUARE", "SAW", "RAMP", "S&H"};
 static const char *const n_pm[] = {"NONE", "FREQ", "SHAPE", "FRQ+SHP", "FILTER", "FRQ+FLT", "SHP+FLT", "ALL"};
 static const char *const n_mode[] = {"POLY", "MONO", "UNISON", "MULTI"};
 static const char *const n_mv[] = {"4", "5", "6"};
-static const char *const n_fx[] = {"OFF", "CHORUS", "PHASER", "FLANGER"};
+static const char *const n_fx[] = {"OFF", "CHORUS", "ENSEMBLE", "FLANGER"};
 static const char *const n_bend[] = {"2", "7", "12"};
 
 static const fm1_param_t layer_params[KL_COUNT] = {
@@ -316,19 +321,19 @@ static volatile unsigned active_mask;
 enum { FXN = 2048 };
 static float fxl[FXN], fxr[FXN];
 static unsigned fxw;
-static float fxph, ap[2][4], apfb[2], dcx[2], dcy[2];
+static float fxph, dcx[2], dcy[2];
 
 KAI float rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
 
-static KA void rel(struct voice *v) { v->gate = 0; v->held = 0; v->fst = 3; v->ast = 3; }
-static KA void start(struct voice *v, unsigned n, float vel, float uo, int trig)
+static KA KS void rel(struct voice *v) { v->gate = 0; v->held = 0; v->fst = 3; v->ast = 3; }
+static KA KS void start(struct voice *v, unsigned n, float vel, float uo, int trig)
 {
     const struct layer_dsp *L = &LD[v->layer];
     if (L->gc >= 1.0f) v->pitch = (float)n; else if (!v->act) v->pitch = (float)last_note;
     v->tgt = (float)n; v->note = (uint8_t)n; v->uo = uo; v->vel = vel; v->gate = 1; v->held = 0; v->act = 1; v->age = ++k_age;
     if (trig || v->ast == 0 || v->ast == 3) { v->fst = 1; v->ast = 1; }
 }
-static KA void mono(unsigned n, float vel, int trig)
+static KA KS void mono(unsigned n, float vel, int trig)
 {
     if (GD.mode == KASKADE_MONO) { V[0].layer = 0; start(&V[0], n, vel, 0, trig); return; }
     unsigned N = (unsigned)GD.mvoices;
@@ -337,13 +342,13 @@ static KA void mono(unsigned n, float vel, int trig)
         start(&V[i], n, vel, ((float)i / (float)(N - 1) - 0.5f) * 2.0f * GD.udet, trig);
     }
 }
-static KA void stack_remove(unsigned n)
+static KA KS void stack_remove(unsigned n)
 {
     unsigned k = 0;
     for (unsigned i = 0; i < stack_size; ++i) if (stack_n[i] != n) stack_n[k++] = stack_n[i];
     stack_size = k;
 }
-static KA void note_on(unsigned n, float vel)
+static KA KS void note_on(unsigned n, float vel)
 {
     int md = GD.mode;
     if (md == KASKADE_POLY || md == KASKADE_MULTI) {
@@ -376,7 +381,7 @@ static KA void note_on(unsigned n, float vel)
     }
     last_note = n;
 }
-static KA void note_off(unsigned n)
+static KA KS void note_off(unsigned n)
 {
     int md = GD.mode;
     if (md == KASKADE_POLY || md == KASKADE_MULTI) {
@@ -388,7 +393,7 @@ static KA void note_off(unsigned n)
     if (stack_size) { if (top == n) { unsigned m = stack_n[stack_size - 1]; mono(m, V[0].vel, 0); last_note = m; } }
     else for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].gate) { if (sus) V[i].held = 1; else rel(&V[i]); }
 }
-static KA void all_off(int hard)
+static KA KS void all_off(int hard)
 {
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
         if (hard) { V[i].act = V[i].gate = V[i].held = 0; V[i].ae = 0; V[i].ast = V[i].fst = 0; }
@@ -417,7 +422,7 @@ static KC void push(unsigned lane, uint32_t e)
 #endif
     q->w = w + 1U;
 }
-static KA void handle(uint32_t e)
+static KA KS void handle(uint32_t e)
 {
     unsigned st = e & 0xf0U, a = (e >> 8) & 127U, b = (e >> 16) & 127U, cmd = e >> 24;
     if (cmd == 1) { all_off(1); return; }               /* Panik */
@@ -582,19 +587,9 @@ KA void kaskade_render_add(int32_t *output)
         fxph += GD.fxinc; if (fxph >= 1.0f) fxph -= 1.0f;
         float s = fxph < 0.5f ? 4.0f * fxph - 1.0f : 3.0f - 4.0f * fxph; /* Dreieck */
         float mix = GD.fxmix, dep = GD.fxdepth;
-        if (GD.fx == 2) {
-            float f = 300.0f * e2(dep * 4.0f * (0.5f + 0.5f * s)), g = tanp(PI_F * f / KSR), a = (1.0f - g) / (1.0f + g);
-            for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
-                float in[2] = {tl[j], tr[j]};
-                for (unsigned c = 0; c < 2; ++c) {
-                    float x = in[c] + apfb[c] * 0.5f;
-                    for (unsigned k = 0; k < 4; ++k) { float y = -a * x + ap[c][k]; ap[c][k] = x + a * y; x = y; }
-                    apfb[c] = x;
-                    if (c) tr[j] = in[1] + (x - in[1]) * mix * 0.7f; else tl[j] = in[0] + (x - in[0]) * mix * 0.7f;
-                }
-            }
-        } else {
-            float base = GD.fx == 1 ? 600.0f : 60.0f, depth = GD.fx == 1 ? 350.0f * dep : 260.0f * dep;
+        {
+            /* 1 Chorus, 2 Ensemble (langsamer, tiefer), 3 Flanger */
+            float base = GD.fx == 3 ? 60.0f : GD.fx == 2 ? 900.0f : 600.0f, depth = (GD.fx == 3 ? 260.0f : GD.fx == 2 ? 600.0f : 350.0f) * dep;
             float fbk = GD.fx == 3 ? 0.6f * dep : 0.0f;
             float dl = base + depth * (0.5f + 0.5f * s), dr = base + depth * (0.5f - 0.5f * s);
             for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
