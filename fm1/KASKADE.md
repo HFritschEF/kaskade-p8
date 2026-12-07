@@ -16,6 +16,12 @@ Alles Bisherige bleibt: 8 Spuren, Sequencer, Arpeggiator, Projekte, MIDI. Neu is
 
 130 Presets in 10 Kategorien aus dem Plugin (Pad 30, Keys 20), auf gleiche Lautheit eingemessen.
 
+## Was dafür aus FM1 Open entfernt wurde
+
+Der Programmspeicher des FM-1 war mit FM1 Open schon zu 99,9 % voll. Für Kaskade sind deshalb raus:
+- die 128 eingebauten DX7-Stimmen (Original V15) – stattdessen 16 eingebaute DX7-Klänge (Neon Keys, Orbit Bell, Soft Organ …), die DX7-Programme 1–128 wiederholen sie. Eigene DX7-Bänke lädst du wie gewohnt über die Workbench in die DX7-Bibliothek; die haben Vorrang.
+- die 16 Demo-Projekte – die Werksplätze sind jetzt leere Projekte „INIT 1–16“.
+
 ## Unterschiede zum Plugin
 
 Wegen der Rechenleistung: höchstens 6 Stimmen, kein Oversampling, einfacheres Ladder-Modell (Sättigung am Eingang), Hochpass 6 dB, ein LFO plus Modrad-Vibrato. Delay und Hall des Plugins fehlen (Chorus, Phaser, Flanger sind da). Tritt „AUDIO OVERLOAD“ auf: auf Seite 1 die Stimmenzahl auf 4 oder 5 stellen.
@@ -25,7 +31,7 @@ Wegen der Rechenleistung: höchstens 6 Stimmen, kein Oversampling, einfacheres L
 - `app/kaskade.c/.h` – Klangerzeugung (float, läuft im Audio-Interrupt nach der Instrument-Engine), Stimmenverwaltung, Presets, Speicher
 - `app/kaskade_ui.inc` – Bildschirmseiten (in `screen.c` eingebunden)
 - `app/kaskade_presets.inc` – erzeugt von `tools/kaskade/gen_presets.py`, Pegel mit `tools/kaskade/normalize.sh`
-- Geänderte FM1-Open-Dateien (Änderungen 2026-12 für Kaskade): `app/audio_output.c` (Kaskade addieren), `app/midi_router.c` (Noten der Kaskade-Spur), `app/screen.c` (Quelle KASKADE, Seiten, Lautstärke), `app/project.c` (Kaskade je Projektplatz speichern), `app/instrument.h` (zwei Flash-Sektoren vor den DX7-Bänken; der Sample-Speicher ist dadurch 8 KiB kleiner)
+- Geänderte FM1-Open-Dateien (Änderungen 2026-12 für Kaskade): `app/audio_output.c` (Kaskade addieren), `app/midi_router.c` (Noten der Kaskade-Spur), `app/screen.c` (Quelle KASKADE, Seiten, Lautstärke), `app/project.c` (Kaskade je Projektplatz speichern), `app/instrument.h` (zwei Flash-Sektoren vor den DX7-Bänken; der Sample-Speicher ist dadurch 8 KiB kleiner), `app/presets.c` (Demo-Projekte entfernt), `app/fm_factory.c` (16 statt 128 DX7-Werksstimmen; `app/fm_factory.inc` entfernt)
 - Lizenz wie FM1 Open: APP unter GPLv3 mit SDK-Linking-Ausnahme, Engine-Bibliothek nach `THIRD_PARTY.md`
 
 ## Bauen
