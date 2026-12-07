@@ -21,7 +21,7 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}}};
 enum { K_PAGES = sizeof k_pages / sizeof k_pages[0] };
 static unsigned k_page, k_cat, k_sel;
-static int k_target = -1;   /* -1: alle Stimmen */
+static int k_target;   /* -1: alle Stimmen (in groove_screen_init gesetzt) */
 
 static unsigned is_kaskade(unsigned t) { return kaskade_track() == t; }
 /* Die Kaskade-Spur nutzt ihre eigene Lautstärke; die Engine-Stimme bleibt auf 0. */

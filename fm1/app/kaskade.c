@@ -188,7 +188,7 @@ struct global_dsp {
 static struct layer_dsp LD[KASKADE_LAYERS];
 static struct global_dsp GD;
 static struct kaskade_patch patch;
-static volatile unsigned k_track = KASKADE_NONE, k_muted;
+static volatile unsigned k_track1, k_muted;   /* Spur + 1, 0 = keine */
 
 static KC float coef(float seconds, float k) { return kexpm1n(k / ((seconds < 1e-4f ? 1e-4f : seconds) * KSR)); }
 static KC void derive_layer(unsigned l)
@@ -308,8 +308,8 @@ static struct voice V[KASKADE_VOICES];
 static struct lfo LF[KASKADE_LAYERS], WH;
 static float lP[KASKADE_LAYERS], lF[KASKADE_LAYERS], lW[KASKADE_LAYERS];
 static uint8_t stack_n[16]; static unsigned stack_size;
-static uint32_t k_age, rng = 0x9e3779b9U;
-static unsigned rr, sus, last_note = 60;
+static uint32_t k_age, rng;
+static unsigned rr, sus, last_note;
 static float bend_v, mw;
 static volatile unsigned active_mask;
 /* Bus-Effekte */
@@ -551,7 +551,7 @@ KA void kaskade_render_add(int32_t *output)
         struct ring *q = &rings[lane];
         while (q->r != q->w) { uint32_t e = q->d[q->r & (QN - 1)]; q->r = q->r + 1U; handle(e); }
     }
-    if (k_track == KASKADE_NONE) return;
+    if (!k_track1) return;
     unsigned any = 0;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) any |= V[i].act;
     if (!any && GD.fx == 0) { active_mask = 0; return; }
@@ -643,6 +643,7 @@ static KC void defaults(struct kaskade_patch *p)
 KC void kaskade_init(void)
 {
     memset(V, 0, sizeof V);
+    rng = 0x9e3779b9U; last_note = 60;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
         V[i].idx = (uint8_t)i;
         V[i].c1 = rnd() * 0.5f; V[i].c2 = rnd() * 0.5f; V[i].bias = rnd() * 0.02f;
@@ -700,7 +701,26 @@ unsigned kaskade_category_count(void) { return KP_CATEGORIES; }
 const char *kaskade_category_name(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].name : ""; }
 unsigned kaskade_category_first(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].first : 0; }
 unsigned kaskade_category_size(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].size : 0; }
-const char *kaskade_preset_name(unsigned i) { return i < KP_COUNT ? kp_presets[i].name : ""; }
+/* Preset entpacken: Grundwerte, dann Abweichungen */
+static KC void kp_unpack(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT], char name[12])
+{
+    const uint8_t *d = kp_data + kp_offset[i];
+    for (unsigned k = 0; k < KG_COUNT; ++k) g[k] = global_params[k].def;
+    for (unsigned k = 0; k < KL_COUNT; ++k) l[k] = layer_params[k].def;
+    memcpy(name, d, 12); d += 12;
+    for (; *d != 255; d += 2) {
+        if (d[0] >= 64) { if (d[0] - 64U < KG_COUNT) g[d[0] - 64] = d[1]; }
+        else if (d[0] < KL_COUNT) l[d[0]] = d[1];
+    }
+}
+KC const char *kaskade_preset_name(unsigned i)
+{
+    static char n[13];
+    if (i >= KP_COUNT) return "";
+    memcpy(n, kp_data + kp_offset[i], 12); n[12] = 0;
+    for (int k = 11; k >= 0 && n[k] == ' '; --k) n[k] = 0;
+    return n;
+}
 KC unsigned kaskade_preset_category(unsigned i)
 {
     for (unsigned c = 0; c < KP_CATEGORIES; ++c) if (i >= kp_categories[c].first && i < kp_categories[c].first + kp_categories[c].size) return c;
@@ -709,29 +729,29 @@ KC unsigned kaskade_preset_category(unsigned i)
 KC void kaskade_preset_load(unsigned i, int layer)
 {
     if (i >= KP_COUNT) return;
-    const struct kp_preset *pr = &kp_presets[i];
+    struct { uint8_t g[KG_COUNT], l[KL_COUNT]; char name[12]; } pr;
+    kp_unpack(i, pr.g, pr.l, pr.name);
     if (layer >= 0 && layer < KASKADE_LAYERS) {
-        memcpy(patch.l[layer], pr->l, KL_COUNT); patch.layer_preset[layer] = (uint8_t)i; derive_layer((unsigned)layer);
+        memcpy(patch.l[layer], pr.l, KL_COUNT); patch.layer_preset[layer] = (uint8_t)i; derive_layer((unsigned)layer);
         return;
     }
     struct kaskade_patch c = patch;
     unsigned multi = c.g[KG_MODE] == KASKADE_MULTI, mv = c.g[KG_MVOICES], vol = c.g[KG_VOLUME];
-    memcpy(c.g, pr->g, KG_COUNT);
+    memcpy(c.g, pr.g, KG_COUNT);
     c.g[KG_VOLUME] = (uint8_t)vol;    /* Lautstärke ist Spurpegel, kein Klang */
     if (multi) { c.g[KG_MODE] = KASKADE_MULTI; c.g[KG_MVOICES] = (uint8_t)mv; }
-    for (unsigned l = 0; l < KASKADE_LAYERS; ++l) { memcpy(c.l[l], pr->l, KL_COUNT); c.layer_preset[l] = (uint8_t)i; }
-    memset(c.name, ' ', 12);
-    for (unsigned k = 0; k < 12 && pr->name[k]; ++k) c.name[k] = pr->name[k];
+    for (unsigned l = 0; l < KASKADE_LAYERS; ++l) { memcpy(c.l[l], pr.l, KL_COUNT); c.layer_preset[l] = (uint8_t)i; }
+    memcpy(c.name, pr.name, 12);
     kaskade_patch_set(&c);
     lane_post(2U << 24);
 }
 
-KA unsigned kaskade_track(void) { return k_track; }
+KA unsigned kaskade_track(void) { return k_track1 ? k_track1 - 1U : KASKADE_NONE; }
 KC void kaskade_track_set(unsigned t)
 {
     unsigned n = t < GROOVE_TRACKS ? t : KASKADE_NONE;
-    if (n == k_track) return;
-    k_track = n;
+    if (n == kaskade_track()) return;
+    k_track1 = n < GROOVE_TRACKS ? n + 1U : 0U;
     lane_post(1U << 24);
 }
 void kaskade_mute(unsigned muted) { k_muted = !!muted; }
@@ -764,7 +784,7 @@ KC int kaskade_store(unsigned slot)
     if (r) return r;
     struct ks_record rec;
     memset(&rec, 0, sizeof rec);
-    rec.magic = KS_MAGIC; rec.slot = (uint8_t)slot; rec.track = (uint8_t)k_track; rec.version = 1; rec.patch = patch;
+    rec.magic = KS_MAGIC; rec.slot = (uint8_t)slot; rec.track = (uint8_t)kaskade_track(); rec.version = 1; rec.patch = patch;
     rec.crc = ~groove_crc32(~0U, &rec, offsetof(struct ks_record, crc));
     struct ks_record *all = (struct ks_record *)ks_sector;
     unsigned at = slot % KS_PER_SECTOR;

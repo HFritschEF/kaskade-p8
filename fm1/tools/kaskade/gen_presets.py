@@ -61,16 +61,35 @@ for cname, plist in L.LIBRARY:
         lv = layer(v, cname, nm); lv[-1] = cl(lv[-1] + 2 * trim.get(str(len(pres)), 0), 0, 84)
         pres.append((s, glob(v), lv))
 
+# Kompakt: je Preset nur die Abweichungen von den Grundwerten aus kaskade.c
+# (Programmspeicher des FM-1 ist knapp). Paare (Parameter, Wert), 0xff = Ende;
+# Parameter 0..38 = Stimmen-Ebene, 64+i = Instrument.
+src = open(os.path.join(here, '..', '..', 'app', 'kaskade.c')).read()
+def defs(table):
+    body = src[src.index(table):]; body = body[body.index('{') + 1: body.index('};')]
+    return [int(m.group(2)) for m in re.finditer(r'\{"([^"]*)", (\d+), (\d+)', body)] and \
+           [int(m.group(3)) for m in re.finditer(r'\{"([^"]*)", (\d+), (\d+)', body)]
+LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
+assert len(LDEF) == 39 and len(GDEF) == 11, (len(LDEF), len(GDEF))
+blob, offs = [], []
+for s_, gv, lv in pres:
+    offs.append(len(blob))
+    blob += [ord(ch) for ch in s_.ljust(12)]
+    for i, v in enumerate(lv):
+        if v != LDEF[i]: blob += [i, v]
+    for i, v in enumerate(gv):
+        if i != 9 and v != GDEF[i]: blob += [64 + i, v]
+    blob.append(255)
 o = ['/* Erzeugt von tools/kaskade/gen_presets.py – nicht von Hand ändern. */',
-     'enum { KP_COUNT = %d, KP_CATEGORIES = %d };' % (len(pres), len(cats)),
+     'enum { KP_COUNT = %d, KP_CATEGORIES = %d, KP_BYTES = %d };' % (len(pres), len(cats), len(blob)),
      'struct kp_category { const char *name; uint8_t first, size; };',
-     'struct kp_preset { char name[13]; uint8_t g[KG_COUNT]; uint8_t l[KL_COUNT]; };',
      '_Static_assert(KG_COUNT == 11 && KL_COUNT == 39, "Preset-Tabelle passt nicht zu kaskade.h");',
      'static const struct kp_category kp_categories[KP_CATEGORIES] = {']
-o += ['    {"%s", %d, %d},' % c for c in cats] + ['};', 'static const struct kp_preset kp_presets[KP_COUNT] = {']
-for s, gv, lv in pres:
-    o.append('    {"%s", {%s}, {%s}},' % (s, ','.join(map(str, gv)), ','.join(map(str, lv))))
+o += ['    {"%s", %d, %d},' % c for c in cats] + ['};']
+o.append('static const uint16_t kp_offset[KP_COUNT] = {' + ','.join(map(str, offs)) + '};')
+o.append('static const uint8_t kp_data[KP_BYTES] = {')
+for i in range(0, len(blob), 32): o.append('    ' + ','.join(map(str, blob[i:i + 32])) + ',')
 o.append('};')
 dst = os.path.join(here, '..', '..', 'app', 'kaskade_presets.inc')
 open(dst, 'w').write('\n'.join(o) + '\n')
-print(len(pres), 'Presets,', len(cats), 'Kategorien')
+print(len(pres), 'Presets,', len(cats), 'Kategorien,', len(blob) + 2 * len(offs), 'Bytes')

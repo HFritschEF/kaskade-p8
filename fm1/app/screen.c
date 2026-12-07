@@ -1766,6 +1766,7 @@ static void toggle_step(unsigned step)
 void groove_screen_init(void)
 {
     kaskade_init();
+    k_target = -1; k_page = 0;
     track = cursor = drum = writing = page = fm_group = op = 0;
     music_page = subpage_return = project_return = rec_before_press = OVERVIEW;
     rec_down = rec_used = 0;
