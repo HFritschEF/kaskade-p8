@@ -3,6 +3,7 @@ name: Build macOS (VST3 + Standalone)
 on:
   push:
     branches: [ main ]
+    paths-ignore: [ 'fm1/**', '.github/workflows/fm1-firmware.yml' ]
     tags: [ 'v*' ]
   workflow_dispatch:
 

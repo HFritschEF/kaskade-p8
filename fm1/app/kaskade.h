@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
+/* Kaskade P8 für den FM-1: Moog/Prophet-Hybrid als zusätzlicher Spur-Klang.
+ * Bis zu 6 Stimmen; im Multi-Modus spielt jede Stimme ihr eigenes Programm.
+ * Die Klangerzeugung läuft im Audio-Interrupt nach der Instrument-Engine und
+ * addiert ihr Signal (Q23) vor Master-Lautstärke und USB/Bluetooth-Mix. */
+#ifndef KASKADE_H
+#define KASKADE_H
+#include "fm1.h"
+#include "fm1_param.h"
+
+enum { KASKADE_VOICES = 6, KASKADE_LAYERS = 6, KASKADE_NONE = 255 };
+/* Parameter einer Stimmen-Ebene (Layer), als Reglerstellung 0..max. */
+enum {
+    KL_O1OCT, KL_O1WAVE, KL_O2OCT, KL_O2FREQ, KL_O2FINE, KL_O2WAVE, KL_SYNC,
+    KL_M1, KL_MSUB, KL_M2, KL_MNOISE, KL_MFB,
+    KL_CUT, KL_RES, KL_DRIVE, KL_SLOPE, KL_KBD, KL_FEG, KL_HCUT,
+    KL_FA, KL_FD, KL_FS, KL_FR, KL_AA, KL_AD, KL_AS, KL_AR,
+    KL_LWAVE, KL_LRATE, KL_LPITCH, KL_LFILT, KL_LPWM,
+    KL_GLIDE, KL_ANALOG, KL_VEL, KL_PMFE, KL_PMO2, KL_PMDEST, KL_LEVEL,
+    KL_COUNT
+};
+/* Parameter für das ganze Instrument. */
+enum {
+    KG_MODE, KG_MVOICES /* Stimmenzahl 4/5/6 (auch Poly/Unison) */, KG_UDET, KG_DIST, KG_SPREAD, KG_FX, KG_FXMIX, KG_FXRATE, KG_FXDEPTH,
+    KG_VOLUME, KG_BEND,
+    KG_COUNT
+};
+enum { KASKADE_POLY, KASKADE_MONO, KASKADE_UNISON, KASKADE_MULTI };
+
+struct kaskade_patch {
+    uint8_t g[KG_COUNT];
+    uint8_t l[KASKADE_LAYERS][KL_COUNT];
+    char name[12];      /* Leerzeichen-aufgefüllt, ohne Abschluss */
+    uint8_t layer_preset[KASKADE_LAYERS]; /* zuletzt geladenes Werk-Preset je Stimme, 255 = keins */
+};
+
+/* ---- Steuerung (Control-Task) ---- */
+void kaskade_init(void);
+const fm1_param_t *kaskade_layer_param(unsigned p);
+const fm1_param_t *kaskade_global_param(unsigned p);
+/* Wertanzeige in Einheiten (Hz, ms, dB …), höchstens 11 Zeichen */
+void kaskade_layer_text(unsigned p, unsigned value, char out[12]);
+void kaskade_global_text(unsigned p, unsigned value, char out[12]);
+const struct kaskade_patch *kaskade_patch_get(void);
+void kaskade_patch_set(const struct kaskade_patch *p);
+/* layer < 0: alle Stimmen-Ebenen */
+void kaskade_layer_edit(int layer, unsigned p, int delta);
+void kaskade_layer_value(int layer, unsigned p, unsigned value);
+void kaskade_global_edit(unsigned p, int delta);
+void kaskade_copy_layer(unsigned from, int to);
+
+/* Werk-Presets */
+unsigned kaskade_preset_count(void);
+unsigned kaskade_category_count(void);
+const char *kaskade_category_name(unsigned c);
+unsigned kaskade_category_first(unsigned c);  /* Index des ersten Presets */
+unsigned kaskade_category_size(unsigned c);
+const char *kaskade_preset_name(unsigned i);
+unsigned kaskade_preset_category(unsigned i);
+/* layer < 0: ganzes Instrument (Multi-Modus bleibt erhalten) */
+void kaskade_preset_load(unsigned i, int layer);
+
+/* Spur, auf der Kaskade spielt (0..7) oder KASKADE_NONE. */
+FM1_AUDIO_CODE unsigned kaskade_track(void);
+void kaskade_track_set(unsigned track);
+void kaskade_mute(unsigned muted);
+/* Live-Noten und MIDI für die Kaskade-Spur (Control- oder Routing-Task). */
+void kaskade_post(unsigned lane, const uint8_t *m, size_t n); /* lane 0 Control, 1 MIDI-Routing */
+unsigned kaskade_active_mask(void);
+
+/* ---- Audio-Interrupt ---- */
+FM1_AUDIO_CODE void kaskade_note(unsigned note, unsigned velocity);
+FM1_AUDIO_CODE void kaskade_render_add(int32_t *output);
+
+/* ---- Speicher je Projektplatz (Control-Task, Flash) ---- */
+int kaskade_store(unsigned slot);
+int kaskade_load(unsigned slot);   /* 0 geladen, 1 kein Eintrag (Werkzustand), <0 Fehler */
+#endif

@@ -1,0 +1,832 @@
+[
+ {
+  "cat": "Bass",
+  "levels": [
+   {
+    "name": "Ladder Bass",
+    "measured": -13,
+    "peak": 0.48,
+    "plev": -4
+   },
+   {
+    "name": "Sub Thump",
+    "measured": -14.2,
+    "peak": 0.48,
+    "plev": -2.8
+   },
+   {
+    "name": "Acid Squelch",
+    "measured": -17,
+    "peak": 0.46,
+    "plev": 0
+   },
+   {
+    "name": "Prophet Bass",
+    "measured": -25.9,
+    "peak": 0.19,
+    "plev": 8.9
+   },
+   {
+    "name": "Growl FM",
+    "measured": -16,
+    "peak": 0.53,
+    "plev": -1
+   },
+   {
+    "name": "Feedback Rumble",
+    "measured": -12.6,
+    "peak": 0.48,
+    "plev": -4.4
+   },
+   {
+    "name": "Reese",
+    "measured": -16.6,
+    "peak": 0.38,
+    "plev": -0.4
+   },
+   {
+    "name": "Pluck Bass",
+    "measured": -25.5,
+    "peak": 0.19,
+    "plev": 6
+   },
+   {
+    "name": "Sync Bass",
+    "measured": -18.3,
+    "peak": 0.31,
+    "plev": 1.3
+   },
+   {
+    "name": "Pedal Low",
+    "measured": -22.8,
+    "peak": 0.2,
+    "plev": 5.8
+   }
+  ]
+ },
+ {
+  "cat": "Lead",
+  "levels": [
+   {
+    "name": "Kaskade Lead",
+    "measured": -12.6,
+    "peak": 0.49,
+    "plev": -4.4
+   },
+   {
+    "name": "Sync Scream",
+    "measured": -14,
+    "peak": 0.51,
+    "plev": -3
+   },
+   {
+    "name": "Fat Unison",
+    "measured": -21.3,
+    "peak": 0.26,
+    "plev": 4.3
+   },
+   {
+    "name": "Square Solo",
+    "measured": -16.4,
+    "peak": 0.41,
+    "plev": -0.6
+   },
+   {
+    "name": "Fifth Glide",
+    "measured": -20.2,
+    "peak": 0.4,
+    "plev": 3.2
+   },
+   {
+    "name": "Whistle",
+    "measured": -18,
+    "peak": 0.3,
+    "plev": 1
+   },
+   {
+    "name": "Acid Lead",
+    "measured": -14.2,
+    "peak": 0.56,
+    "plev": -2.8
+   },
+   {
+    "name": "Cross Mod Lead",
+    "measured": -14.2,
+    "peak": 0.59,
+    "plev": -2.8
+   },
+   {
+    "name": "Feedback Lead",
+    "measured": -12,
+    "peak": 0.47,
+    "plev": -5
+   },
+   {
+    "name": "Dist Lead",
+    "measured": -10.3,
+    "peak": 0.51,
+    "plev": -6.7
+   }
+  ]
+ },
+ {
+  "cat": "Pad",
+  "levels": [
+   {
+    "name": "Warm Pad",
+    "measured": -20.5,
+    "peak": 0.33,
+    "plev": 3.5
+   },
+   {
+    "name": "Prophet Pad",
+    "measured": -20.2,
+    "peak": 0.38,
+    "plev": 3.2
+   },
+   {
+    "name": "Glass Pad",
+    "measured": -18.6,
+    "peak": 0.33,
+    "plev": 1.6
+   },
+   {
+    "name": "Dark Matter",
+    "measured": -19.4,
+    "peak": 0.39,
+    "plev": 2.4
+   },
+   {
+    "name": "Sweep Pad",
+    "measured": -21,
+    "peak": 0.28,
+    "plev": 4
+   },
+   {
+    "name": "Choir Air",
+    "measured": -20.9,
+    "peak": 0.34,
+    "plev": 3.9
+   },
+   {
+    "name": "Breathing",
+    "measured": -20.3,
+    "peak": 0.36,
+    "plev": 3.3
+   },
+   {
+    "name": "Poly Shimmer",
+    "measured": -18.9,
+    "peak": 0.42,
+    "plev": 1.9
+   },
+   {
+    "name": "Super Wall",
+    "measured": -16.8,
+    "peak": 0.48,
+    "plev": -0.2
+   },
+   {
+    "name": "Slow Phase",
+    "measured": -16.5,
+    "peak": 0.42,
+    "plev": -0.5
+   },
+   {
+    "name": "Analog Dawn",
+    "measured": -19,
+    "peak": 0.44,
+    "plev": 2
+   },
+   {
+    "name": "Velvet Fog",
+    "measured": -22.1,
+    "peak": 0.26,
+    "plev": 5.1
+   },
+   {
+    "name": "Frozen Lake",
+    "measured": -17.7,
+    "peak": 0.45,
+    "plev": 0.7
+   },
+   {
+    "name": "Pulse Clouds",
+    "measured": -14.7,
+    "peak": 0.48,
+    "plev": -2.3
+   },
+   {
+    "name": "Cathedral",
+    "measured": -17,
+    "peak": 0.45,
+    "plev": 0
+   },
+   {
+    "name": "Nebula",
+    "measured": -17.4,
+    "peak": 0.4,
+    "plev": 0.4
+   },
+   {
+    "name": "Brass Pad",
+    "measured": -16.9,
+    "peak": 0.44,
+    "plev": -0.1
+   },
+   {
+    "name": "Wide Choir",
+    "measured": -26.3,
+    "peak": 0.23,
+    "plev": 9.3
+   },
+   {
+    "name": "Sync Bloom",
+    "measured": -19.8,
+    "peak": 0.31,
+    "plev": 2.8
+   },
+   {
+    "name": "Ladder Pad",
+    "measured": -15.1,
+    "peak": 0.55,
+    "plev": -1.9
+   },
+   {
+    "name": "Prophet Sweep",
+    "measured": -19.8,
+    "peak": 0.36,
+    "plev": 2.8
+   },
+   {
+    "name": "Tape Pad",
+    "measured": -17.8,
+    "peak": 0.43,
+    "plev": 0.8
+   },
+   {
+    "name": "Aurora",
+    "measured": -21.6,
+    "peak": 0.36,
+    "plev": 4.6
+   },
+   {
+    "name": "Soft Saw Pad",
+    "measured": -13.7,
+    "peak": 0.61,
+    "plev": -3.3
+   },
+   {
+    "name": "Dark Cave",
+    "measured": -17.7,
+    "peak": 0.41,
+    "plev": 0.7
+   },
+   {
+    "name": "Evolving Phase",
+    "measured": -17.1,
+    "peak": 0.44,
+    "plev": 0.1
+   },
+   {
+    "name": "Hollow Pad",
+    "measured": -21.9,
+    "peak": 0.32,
+    "plev": 4.9
+   },
+   {
+    "name": "Glacier",
+    "measured": -19.2,
+    "peak": 0.37,
+    "plev": 2.2
+   },
+   {
+    "name": "Sunset Saw",
+    "measured": -17.1,
+    "peak": 0.42,
+    "plev": 0.1
+   },
+   {
+    "name": "Ambient Swell",
+    "measured": -22.9,
+    "peak": 0.24,
+    "plev": 5.9
+   }
+  ]
+ },
+ {
+  "cat": "Keys",
+  "levels": [
+   {
+    "name": "Hollow Keys",
+    "measured": -16.6,
+    "peak": 0.49,
+    "plev": -0.4
+   },
+   {
+    "name": "Analog EP",
+    "measured": -19.4,
+    "peak": 0.31,
+    "plev": 2.4
+   },
+   {
+    "name": "Clavi",
+    "measured": -25.3,
+    "peak": 0.29,
+    "plev": 5.800000000000001
+   },
+   {
+    "name": "Poly Organ",
+    "measured": -9.5,
+    "peak": 0.88,
+    "plev": -7.5
+   },
+   {
+    "name": "Bell Keys",
+    "measured": -21.1,
+    "peak": 0.27,
+    "plev": 4.1
+   },
+   {
+    "name": "Harpsi",
+    "measured": -21.4,
+    "peak": 0.33,
+    "plev": 1.9000000000000004
+   },
+   {
+    "name": "Mellow Tine",
+    "measured": -21.3,
+    "peak": 0.26,
+    "plev": 1.7999999999999998
+   },
+   {
+    "name": "Stab Keys",
+    "measured": -23.9,
+    "peak": 0.35,
+    "plev": 6.9
+   },
+   {
+    "name": "Wurly Bite",
+    "measured": -13.1,
+    "peak": 0.56,
+    "plev": -3.9
+   },
+   {
+    "name": "Toy Piano",
+    "measured": -29.6,
+    "peak": 0.12,
+    "plev": 10.1
+   },
+   {
+    "name": "Prophet Keys",
+    "measured": -17.3,
+    "peak": 0.48,
+    "plev": 0.3
+   },
+   {
+    "name": "Funky Clav",
+    "measured": -27.4,
+    "peak": 0.25,
+    "plev": 7.9
+   },
+   {
+    "name": "Electric Grand",
+    "measured": -23.5,
+    "peak": 0.21,
+    "plev": 6.5
+   },
+   {
+    "name": "Vibes",
+    "measured": -21.8,
+    "peak": 0.25,
+    "plev": 4.8
+   },
+   {
+    "name": "Synth Piano",
+    "measured": -18.4,
+    "peak": 0.47,
+    "plev": 1.4
+   },
+   {
+    "name": "Reed Organ",
+    "measured": -11.8,
+    "peak": 0.68,
+    "plev": -5.2
+   },
+   {
+    "name": "Digital Bell Keys",
+    "measured": -19.8,
+    "peak": 0.3,
+    "plev": 0.2999999999999998
+   },
+   {
+    "name": "Dusty Keys",
+    "measured": -18.2,
+    "peak": 0.37,
+    "plev": 1.2
+   },
+   {
+    "name": "Poly Stab 80s",
+    "measured": -22.9,
+    "peak": 0.32,
+    "plev": 5.9
+   },
+   {
+    "name": "Lofi EP",
+    "measured": -19.4,
+    "peak": 0.33,
+    "plev": 2.4
+   }
+  ]
+ },
+ {
+  "cat": "Brass",
+  "levels": [
+   {
+    "name": "Brass Section",
+    "measured": -16.1,
+    "peak": 0.43,
+    "plev": -0.9
+   },
+   {
+    "name": "Prophet Brass",
+    "measured": -16.7,
+    "peak": 0.49,
+    "plev": -0.3
+   },
+   {
+    "name": "Synth Horns",
+    "measured": -25.3,
+    "peak": 0.16,
+    "plev": 8.3
+   },
+   {
+    "name": "Bright Stab",
+    "measured": -21,
+    "peak": 0.36,
+    "plev": 4
+   },
+   {
+    "name": "Sync Brass",
+    "measured": -18.5,
+    "peak": 0.47,
+    "plev": 1.5
+   },
+   {
+    "name": "Leap Brass",
+    "measured": -16.1,
+    "peak": 0.51,
+    "plev": -0.9
+   },
+   {
+    "name": "Soft Horns",
+    "measured": -21.4,
+    "peak": 0.29,
+    "plev": 4.4
+   },
+   {
+    "name": "Low Brass",
+    "measured": -16.4,
+    "peak": 0.36,
+    "plev": -0.6
+   },
+   {
+    "name": "Fanfare",
+    "measured": -20.7,
+    "peak": 0.29,
+    "plev": 3.7
+   },
+   {
+    "name": "Brass Swell",
+    "measured": -16.1,
+    "peak": 0.46,
+    "plev": -0.9
+   }
+  ]
+ },
+ {
+  "cat": "Strings",
+  "levels": [
+   {
+    "name": "String Machine",
+    "measured": -14.3,
+    "peak": 0.62,
+    "plev": -2.7
+   },
+   {
+    "name": "Ensemble",
+    "measured": -19.8,
+    "peak": 0.43,
+    "plev": 2.8
+   },
+   {
+    "name": "Prophet Strings",
+    "measured": -14.8,
+    "peak": 0.5,
+    "plev": -2.2
+   },
+   {
+    "name": "Cello Section",
+    "measured": -17.2,
+    "peak": 0.4,
+    "plev": 0.2
+   },
+   {
+    "name": "Pizzicato",
+    "measured": -22.5,
+    "peak": 0.35,
+    "plev": 3
+   },
+   {
+    "name": "Slow Strings",
+    "measured": -18.1,
+    "peak": 0.35,
+    "plev": 1.1
+   },
+   {
+    "name": "High Strings",
+    "measured": -23.7,
+    "peak": 0.35,
+    "plev": 6.7
+   },
+   {
+    "name": "Dark Strings",
+    "measured": -19.4,
+    "peak": 0.3,
+    "plev": 2.4
+   },
+   {
+    "name": "PWM Strings",
+    "measured": -14.5,
+    "peak": 0.54,
+    "plev": -2.5
+   },
+   {
+    "name": "Orchestral Swell",
+    "measured": -16.7,
+    "peak": 0.41,
+    "plev": -0.3
+   }
+  ]
+ },
+ {
+  "cat": "Pluck",
+  "levels": [
+   {
+    "name": "Res Pluck",
+    "measured": -17.1,
+    "peak": 0.45,
+    "plev": -2.4
+   },
+   {
+    "name": "Harp Pluck",
+    "measured": -22.3,
+    "peak": 0.2,
+    "plev": 2.8
+   },
+   {
+    "name": "Marimba",
+    "measured": -26.5,
+    "peak": 0.16,
+    "plev": 7
+   },
+   {
+    "name": "Plucked String",
+    "measured": -17.3,
+    "peak": 0.49,
+    "plev": -2.2
+   },
+   {
+    "name": "Bubble Pluck",
+    "measured": -21.2,
+    "peak": 0.33,
+    "plev": 1.7000000000000002
+   },
+   {
+    "name": "Glass Pluck",
+    "measured": -21.2,
+    "peak": 0.26,
+    "plev": 1.7000000000000002
+   },
+   {
+    "name": "Short Synth",
+    "measured": -23,
+    "peak": 0.33,
+    "plev": 3.5
+   },
+   {
+    "name": "Kalimba",
+    "measured": -26.4,
+    "peak": 0.14,
+    "plev": 6.9
+   },
+   {
+    "name": "Ping",
+    "measured": -20.6,
+    "peak": 0.34,
+    "plev": 1.1
+   },
+   {
+    "name": "Mallet Delay",
+    "measured": -20,
+    "peak": 0.35,
+    "plev": 0.5
+   }
+  ]
+ },
+ {
+  "cat": "Arp",
+  "levels": [
+   {
+    "name": "Arp Classic",
+    "measured": -25.8,
+    "peak": 0.23,
+    "plev": 6.300000000000001
+   },
+   {
+    "name": "Up Down Glass",
+    "measured": -27.2,
+    "peak": 0.15,
+    "plev": 7.699999999999999
+   },
+   {
+    "name": "Random Bleeps",
+    "measured": -26.7,
+    "peak": 0.22,
+    "plev": 7.199999999999999
+   },
+   {
+    "name": "Bass Arp",
+    "measured": -18.7,
+    "peak": 0.53,
+    "plev": 1.7
+   },
+   {
+    "name": "Triplet Pluck",
+    "measured": -22.9,
+    "peak": 0.24,
+    "plev": 3.4000000000000004
+   },
+   {
+    "name": "Latch Sequence",
+    "measured": -27.6,
+    "peak": 0.21,
+    "plev": 10.6
+   },
+   {
+    "name": "Octave Jumper",
+    "measured": -26.8,
+    "peak": 0.21,
+    "plev": 9.8
+   },
+   {
+    "name": "Downward Spiral",
+    "measured": -26.5,
+    "peak": 0.17,
+    "plev": 9.5
+   },
+   {
+    "name": "Arp Pad",
+    "measured": -24.1,
+    "peak": 0.19,
+    "plev": 7.1
+   },
+   {
+    "name": "Acid Arp",
+    "measured": -14.4,
+    "peak": 0.65,
+    "plev": -2.6
+   }
+  ]
+ },
+ {
+  "cat": "Poly Mod",
+  "levels": [
+   {
+    "name": "Poly Mod Bells",
+    "measured": -21.9,
+    "peak": 0.25,
+    "plev": 4.9
+   },
+   {
+    "name": "Laser Drop",
+    "measured": -16.7,
+    "peak": 0.4,
+    "plev": -0.3
+   },
+   {
+    "name": "Growl Shape",
+    "measured": -20.8,
+    "peak": 0.33,
+    "plev": 3.8
+   },
+   {
+    "name": "Metal Keys",
+    "measured": -20.1,
+    "peak": 0.34,
+    "plev": 0.6000000000000001
+   },
+   {
+    "name": "Formant Talk",
+    "measured": -19.9,
+    "peak": 0.39,
+    "plev": 2.9
+   },
+   {
+    "name": "HPF Snap",
+    "measured": -21,
+    "peak": 0.37,
+    "plev": 4
+   },
+   {
+    "name": "Sync Sweep Keys",
+    "measured": -20.5,
+    "peak": 0.34,
+    "plev": 3.5
+   },
+   {
+    "name": "Low Freq Wobble",
+    "measured": -21.6,
+    "peak": 0.35,
+    "plev": 4.6
+   },
+   {
+    "name": "Clang",
+    "measured": -26.6,
+    "peak": 0.24,
+    "plev": 7.1
+   },
+   {
+    "name": "FM Bass Keys",
+    "measured": -21.5,
+    "peak": 0.28,
+    "plev": 4.5
+   }
+  ]
+ },
+ {
+  "cat": "Atmos",
+  "levels": [
+   {
+    "name": "S&H Bubbles",
+    "measured": -15.5,
+    "peak": 0.49,
+    "plev": -1.5
+   },
+   {
+    "name": "Wind",
+    "measured": -27.3,
+    "peak": 0.19,
+    "plev": 10.3
+   },
+   {
+    "name": "Space Drone",
+    "measured": -18.7,
+    "peak": 0.4,
+    "plev": 1.7
+   },
+   {
+    "name": "Laser",
+    "measured": -18,
+    "peak": 0.4,
+    "plev": 1
+   },
+   {
+    "name": "Sci-Fi Sweep",
+    "measured": -15.4,
+    "peak": 0.54,
+    "plev": -1.6
+   },
+   {
+    "name": "Ring Bells",
+    "measured": -21.5,
+    "peak": 0.27,
+    "plev": 4.5
+   },
+   {
+    "name": "Haunted",
+    "measured": -27.8,
+    "peak": 0.13,
+    "plev": 10.8
+   },
+   {
+    "name": "Noise Sweep",
+    "measured": -26,
+    "peak": 0.2,
+    "plev": 9
+   },
+   {
+    "name": "Feedback Howl",
+    "measured": -13.8,
+    "peak": 0.54,
+    "plev": -3.2
+   },
+   {
+    "name": "Drone Machine",
+    "measured": -16.3,
+    "peak": 0.44,
+    "plev": -0.7
+   }
+  ]
+ }
+]

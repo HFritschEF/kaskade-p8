@@ -1,0 +1,101 @@
+name: FM-1 Firmware (Kaskade)
+
+# Baut die FM1-Open-Firmware mit Kaskade-Engine für den M-VAVE FM-1.
+# Ergebnis: eine Workbench-HTML (Firmware + Simulator + Original-V15 zum Zurückspielen)
+# und die nackte .fwsc. Der JieLi-Compiler läuft nur unter Windows.
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'fm1/**', '.github/workflows/fm1-firmware.yml' ]
+  workflow_dispatch:
+
+jobs:
+  engine-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kaskade-Engine auf dem Host testen (Pegel, NaN, Multi, Speicher)
+        working-directory: fm1
+        run: |
+          gcc -O2 -std=c11 -DFM1_HOST_TEST -Wall -Wextra -Werror -I app -I sdk/include -I app/synth \
+              tools/kaskade/ktest.c app/kaskade.c -lm -o ktest
+          ./ktest | tee ktest.log
+          grep -q "NaN 0" ktest.log
+          grep -q "Maske nach 6 Noten: 3f" ktest.log
+
+  firmware:
+    needs: engine-test
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: fm1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JieLi-Toolchain 2.5.3 installieren
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expect = 'd4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce'
+          $exe = Join-Path $env:RUNNER_TEMP 'jl253.exe'
+          for ($i = 1; $i -le 4; $i++) {
+            try { Invoke-WebRequest -Uri 'https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe' -OutFile $exe -TimeoutSec 1200; break }
+            catch { Write-Host "Download-Versuch $i fehlgeschlagen: $_"; Start-Sleep 30 }
+          }
+          if (!(Test-Path $exe)) { throw 'JieLi-Installer nicht erreichbar' }
+          Write-Host ("Installer: {0:N0} Bytes" -f (Get-Item $exe).Length)
+          function Find-Pi32([string[]]$roots) {
+            foreach ($r in $roots) {
+              if (!(Test-Path $r)) { continue }
+              $hit = Get-ChildItem -Path $r -Recurse -Filter clang.exe -ErrorAction SilentlyContinue |
+                Where-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() -eq $expect } | Select-Object -First 1
+              if ($hit) { return $hit }
+            }
+          }
+          $roots = @('C:\JL', "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA")
+          $tries = @(
+            @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\JL'),   # Inno Setup
+            @('/S','/D=C:\JL')                                                      # NSIS
+          )
+          $hit = $null
+          foreach ($a in $tries) {
+            Write-Host "Installer still starten: $a"
+            $p = Start-Process $exe -ArgumentList $a -PassThru
+            if (!$p.WaitForExit(900000)) { $p.Kill(); Write-Host 'Zeitüberschreitung' }
+            $hit = Find-Pi32 @('C:\JL'); if ($hit) { break }
+          }
+          if (!$hit) { $hit = Find-Pi32 $roots }
+          if (!$hit) {
+            Write-Host 'Entpacken mit 7-Zip versuchen'
+            $x = Join-Path $env:RUNNER_TEMP 'jlx'
+            7z x $exe "-o$x" -y | Out-Null
+            Get-ChildItem $x -Recurse -Include *.7z,*.zip,*.exe -ErrorAction SilentlyContinue | ForEach-Object { 7z x $_.FullName "-o$($_.FullName)_x" -y | Out-Null }
+            $hit = Find-Pi32 @($x)
+          }
+          if (!$hit) { throw 'clang.exe der Toolchain 2.5.3 nicht gefunden' }
+          $pi32 = Split-Path (Split-Path $hit.FullName)
+          Write-Host "Toolchain: $pi32"
+          "FM1_PI32_TOOLCHAIN=$pi32" >> $env:GITHUB_ENV
+
+      - name: Firmware und Workbench bauen
+        env:
+          FM1_SOURCE_URL: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+        run: |
+          .\build.bat --web
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build.bat --package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content build\dx7\package-report.json
+          Get-ChildItem build\official-web, build\dx7\generated\*.fwsc | Format-Table Name, Length
+
+      - name: Ergebnis hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kaskade-FM1-Firmware
+          path: |
+            fm1/build/official-web/FM1-Official-Open-Source.html
+            fm1/build/official-web/SHA256SUMS.txt
+            fm1/build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc
+            fm1/build/dx7/package-report.json
