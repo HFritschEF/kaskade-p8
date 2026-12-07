@@ -53,19 +53,31 @@ def short(n):
 
 # Auswahl für den FM-1 (Programmspeicher): Kategorie=Anzahl, in Bibliotheksreihenfolge
 KEEP = os.environ.get('KASKADE_KEEP') or open(os.path.join(here, 'keep.txt')).read().strip()
-quota = {k.strip().upper(): int(v) for k, v in (x.split('=') for x in KEEP.replace(',', ' ').split())}
-cats, pres, names, full = [], [], set(), 0
+# Zeilen „KATEGORIE: Name, Name, …“ oder „KATEGORIE=Anzahl“
+quota, chosen = {}, {}
+for line in KEEP.splitlines():
+    if ':' in line:
+        c, n = line.split(':', 1); chosen[c.strip().upper()] = [x.strip() for x in n.split(',') if x.strip()]
+    else:
+        for x in line.replace(',', ' ').split():
+            k, v = x.split('='); quota[k.strip().upper()] = int(v)
+cats, pres, names, full, fullidx = [], [], set(), 0, []
 for cname, plist in L.LIBRARY:
     base = full; full += len(plist)
-    plist = plist[:quota.get(cname.upper(), 0)]
-    if not plist: continue
+    named = {nm: i for i, (nm, _) in enumerate(plist)}
+    if cname.upper() in chosen:
+        sel = [named[n] for n in chosen[cname.upper()]]
+    else:
+        sel = list(range(min(quota.get(cname.upper(), 0), len(plist))))
+    if not sel: continue
+    plist = [plist[i] for i in sel]
     cats.append((cname.upper(), len(pres), len(plist)))
-    for k0, (nm, v) in enumerate(plist):
+    for k0, (nm, v) in zip(sel, plist):
         s = short(nm); k = 2
         while s in names: s = s[:10] + str(k); k += 1
         names.add(s)
         lv = layer(v, cname, nm); lv[-1] = cl(lv[-1] + 2 * trim.get(str(base + k0), 0), 0, 84)
-        pres.append((s, glob(v), lv))
+        pres.append((s, glob(v), lv)); fullidx.append(base + k0)
 
 # Kompakt: je Preset nur die Abweichungen von den Grundwerten aus kaskade.c
 # (Programmspeicher des FM-1 ist knapp). Paare (Parameter, Wert), 0xff = Ende;
@@ -92,10 +104,10 @@ o = ['/* Erzeugt von tools/kaskade/gen_presets.py – nicht von Hand ändern. */
      '_Static_assert(KG_COUNT == 11 && KL_COUNT == 39, "Preset-Tabelle passt nicht zu kaskade.h");',
      'static const struct kp_category kp_categories[KP_CATEGORIES] = {']
 o += ['    {"%s", %d, %d},' % c for c in cats] + ['};']
-o.append('static const uint16_t kp_offset[KP_COUNT] = {' + ','.join(map(str, offs)) + '};')
 o.append('static const uint8_t kp_data[KP_BYTES] = {')
 for i in range(0, len(blob), 32): o.append('    ' + ','.join(map(str, blob[i:i + 32])) + ',')
 o.append('};')
+json.dump(fullidx, open(os.path.join(here, 'kp_map.json'), 'w'))
 dst = os.path.join(here, '..', '..', 'app', 'kaskade_presets.inc')
 open(dst, 'w').write('\n'.join(o) + '\n')
-print(len(pres), 'Presets,', len(cats), 'Kategorien,', len(blob) + 2 * len(offs), 'Bytes')
+print(len(pres), 'Presets,', len(cats), 'Kategorien,', len(blob), 'Bytes')

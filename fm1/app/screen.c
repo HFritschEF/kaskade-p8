@@ -1274,7 +1274,6 @@ static __attribute__((noinline)) void edit_page_draw(unsigned visible)
     if (visible == SOURCE) {
         text(8, 42, "SELECT SOUND SOURCE", 1, TEXT, BACK);
         text(8, 78, source_names[source_preview < SOURCE_CHOICES ? source_preview : 0], 2, ACCENT, BACK);
-        if (source_preview == GROOVE_SOURCES) text(8, 100, "MOOG / PROPHET HYBRID  6 VOICES", 1, DIM, BACK);
         text(8, 120, "SAVE APPLY  HOME CANCEL", 1, TEXT, BACK);
         text(8, 148, "NEW SOURCE RESETS ITS TIMBRE", 1, DIM, BACK);
         text(8, 165, "DRUM / PITCH CHANGE CLEARS STEPS", 1, AMBER, BACK);

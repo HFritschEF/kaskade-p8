@@ -105,8 +105,8 @@ static __attribute__((noinline)) void kaskade_draw(void)
             number(10, y + 4, first + r + 1, 2, 1, at ? ACCENT : DIM, bg);
             text(30, y + 4, kaskade_preset_name(i), 1, at ? TEXT : DIM, bg);
         }
-        text(8, 178, k_target < 0 ? (multi ? "PRESET LOADS INTO ALL VOICES" : "PRESET LOADS WHOLE SOUND")
-                                  : "PRESET LOADS INTO THIS VOICE", 1, DIM, BACK);
+        text(8, 178, k_target < 0 ? (multi ? "INTO ALL VOICES" : "WHOLE SOUND")
+                                  : "INTO THIS VOICE", 1, DIM, BACK);
     } else {
         for (unsigned i = 0; i < 4; ++i) {
             unsigned p = k_pages[k_page].p[i], y = 92 + i * 22, value, mx;
@@ -120,14 +120,14 @@ static __attribute__((noinline)) void kaskade_draw(void)
             unsigned width = mx ? value * 92U / mx : 0;
             if (width) paint_fill(140, y, width, 8, colors[i]);
         }
-        text(8, 182, multi && k_target < 0 ? "ALL: EDITS EVERY VOICE" : "AMBER = WHOLE INSTRUMENT", 1, DIM, BACK);
+        text(8, 182, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = GLOBAL", 1, DIM, BACK);
     }
     for (unsigned col = 0; col < 4; ++col) {
         const char *label; char value[12];
         k_value(col, &label, value);
         knob(col, label, value, colors[col]);
     }
-    text(6, 231, notice ? notice : "PRESETS PAGE  RIGHT KNOB VOICE", 1, notice ? AMBER : DIM, BACK);
+    text(6, 231, notice ? notice : "PRESETS PAGE  K7 VOICE", 1, notice ? AMBER : DIM, BACK);
 }
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
@@ -142,7 +142,7 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
         int t = clamp(k_target + controls->encoders[6], -1, nv - 1);
         if (t >= 0 && kp->g[KG_MODE] != KASKADE_MULTI) {
             kaskade_global_edit(KG_MODE, KASKADE_MULTI - kp->g[KG_MODE]);
-            notice = "MULTI MODE - EACH VOICE OWN SOUND"; notice_until = now + 2000U;
+            notice = "MULTI MODE"; notice_until = now + 2000U;
         }
         k_target = t;
         if (!k_page) k_sync_browser();

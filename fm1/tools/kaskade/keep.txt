@@ -1,1 +1,3 @@
-PAD=1
+PAD: Warm Pad, Prophet Pad, Glass Pad, Analog Dawn, Cathedral, Ambient Swell
+KEYS: Analog EP, Prophet Keys, Bell Keys, Vibes, Lofi EP
+BASS: Ladder Bass, Prophet Bass, Sub Thump

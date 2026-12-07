@@ -52,16 +52,16 @@ static const fm1_param_t layer_params[KL_COUNT] = {
     {"OSC1 OCT", 3, 1, n_oct}, {"OSC1 WAV", 60, 20, 0}, {"OSC2 OCT", 3, 1, n_oct},
     {"OSC2 SEM", 14, 7, 0}, {"OSC2 FIN", 100, 57, 0}, {"OSC2 WAV", 60, 20, 0}, {"SYNC", 1, 0, n_off},
     {"OSC1 LVL", 100, 100, 0}, {"SUB", 100, 0, 0}, {"OSC2 LVL", 100, 80, 0}, {"NOISE", 100, 0, 0}, {"FEEDBACK", 100, 0, 0},
-    {"CUTOFF", 127, 75, 0}, {"RESO", 100, 20, 0}, {"DRIVE", 100, 16, 0}, {"SLOPE", 3, 3, n_slope},
+    {"CUTOFF", 127, 92, 0}, {"RESO", 100, 20, 0}, {"DRIVE", 100, 16, 0}, {"SLOPE", 3, 3, n_slope},
     {"KEY TRK", 100, 25, 0}, {"FLT ENV", 120, 80, 0}, {"HIPASS", 127, 0, 0},
-    {"F ATTACK", 127, 25, 0}, {"F DECAY", 127, 89, 0}, {"F SUST", 100, 30, 0}, {"F REL", 127, 84, 0},
-    {"A ATTACK", 127, 15, 0}, {"A DECAY", 127, 89, 0}, {"A SUST", 100, 80, 0}, {"A REL", 127, 84, 0},
-    {"LFO WAVE", 4, 0, n_lfo}, {"LFO RATE", 127, 64, 0}, {"LFO>PIT", 100, 0, 0}, {"LFO>FLT", 100, 0, 0}, {"LFO>WAV", 100, 0, 0},
+    {"F ATTACK", 127, 22, 0}, {"F DECAY", 127, 83, 0}, {"F SUST", 100, 30, 0}, {"F REL", 127, 79, 0},
+    {"A ATTACK", 127, 15, 0}, {"A DECAY", 127, 83, 0}, {"A SUST", 100, 80, 0}, {"A REL", 127, 110, 0},
+    {"LFO WAVE", 4, 0, n_lfo}, {"LFO RATE", 127, 79, 0}, {"LFO>PIT", 100, 0, 0}, {"LFO>FLT", 100, 0, 0}, {"LFO>WAV", 100, 0, 0},
     {"GLIDE", 100, 0, 0}, {"ANALOG", 100, 40, 0}, {"VELOCITY", 100, 50, 0},
-    {"PM FENV", 100, 50, 0}, {"PM OSC2", 100, 50, 0}, {"PM DEST", 7, 0, n_pm}, {"LEVEL", 84, 48, 0}};
+    {"PM FENV", 100, 50, 0}, {"PM OSC2", 100, 50, 0}, {"PM DEST", 7, 0, n_pm}, {"LEVEL", 84, 51, 0}};
 static const fm1_param_t global_params[KG_COUNT] = {
     {"MODE", 3, 0, n_mode}, {"VOICES", 2, 2, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
-    {"SPREAD", 100, 50, 0}, {"MOD FX", 3, 0, n_fx}, {"FX MIX", 100, 40, 0}, {"FX RATE", 127, 49, 0},
+    {"SPREAD", 100, 50, 0}, {"MOD FX", 3, 0, n_fx}, {"FX MIX", 100, 40, 0}, {"FX RATE", 127, 60, 0},
     {"FX DEPTH", 100, 50, 0}, {"VOLUME", 127, 89, 0}, {"BEND", 2, 0, n_bend}};
 
 const fm1_param_t *kaskade_layer_param(unsigned p) { return p < KL_COUNT ? &layer_params[p] : 0; }
@@ -660,10 +660,16 @@ unsigned kaskade_category_count(void) { return KP_CATEGORIES; }
 const char *kaskade_category_name(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].name : ""; }
 unsigned kaskade_category_first(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].first : 0; }
 unsigned kaskade_category_size(unsigned c) { return c < KP_CATEGORIES ? kp_categories[c].size : 0; }
+static KC const uint8_t *kp_find(unsigned i)
+{
+    const uint8_t *d = kp_data;
+    while (i--) { d += 12; while (*d != 255) d += 2; ++d; }
+    return d;
+}
 /* Preset entpacken: Grundwerte, dann Abweichungen */
 static KC void kp_unpack(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT], char name[12])
 {
-    const uint8_t *d = kp_data + kp_offset[i];
+    const uint8_t *d = kp_find(i);
     for (unsigned k = 0; k < KG_COUNT; ++k) g[k] = global_params[k].def;
     for (unsigned k = 0; k < KL_COUNT; ++k) l[k] = layer_params[k].def;
     memcpy(name, d, 12); d += 12;
@@ -676,7 +682,7 @@ KC const char *kaskade_preset_name(unsigned i)
 {
     static char n[13];
     if (i >= KP_COUNT) return "";
-    memcpy(n, kp_data + kp_offset[i], 12); n[12] = 0;
+    memcpy(n, kp_find(i), 12); n[12] = 0;
     for (int k = 11; k >= 0 && n[k] == ' '; --k) n[k] = 0;
     return n;
 }

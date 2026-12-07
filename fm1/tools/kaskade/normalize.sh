@@ -11,8 +11,9 @@ import json,sys,os
 h=sys.argv[1]; f=os.path.join(h,'fm_trim.json')
 trim=json.load(open(f)) if os.path.exists(f) else {}
 src=open(os.path.join(h,'..','..','app','kaskade_presets.inc')).read()
+mp=json.load(open(os.path.join(h,'kp_map.json')))
 for line in open(sys.argv[2]):
-    i,db,pk=line.split(); i=int(i); db=float(db); pk=float(pk)
+    i,db,pk=line.split(); i=mp[int(i)]; db=float(db); pk=float(pk)
     perc=pk>0 and db-20*__import__('math').log10(pk)>11   # hohe Spitzen = perkussiv
     target=-18.5 if perc else -16.5
     d=target-db
