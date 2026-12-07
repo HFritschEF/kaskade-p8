@@ -116,15 +116,12 @@ static KC void put_int(char *out, int v)
 }
 static KC void fmt_num(char out[12], float x, const char *unit)
 {
-    /* 1–3 signifikante Stellen ohne printf */
-    char b[12]; unsigned k = 0;
-    if (x < 0) { out[k++] = '-'; x = -x; }
-    if (x >= 100.0f) put_int(b, (int)(x + 0.5f));
-    else if (x >= 10.0f) { int t = (int)(x * 10.0f + 0.5f); put_int(b, t / 10); unsigned n = (unsigned)strlen(b); if (t % 10) { b[n++] = '.'; b[n++] = (char)('0' + t % 10); b[n] = 0; } }
-    else { int t = (int)(x * 100.0f + 0.5f); put_int(b, t / 100); unsigned n = (unsigned)strlen(b); b[n++] = '.'; b[n++] = (char)('0' + (t / 10) % 10); b[n++] = (char)('0' + t % 10); b[n] = 0; }
-    for (unsigned i = 0; b[i] && k < 11; ++i) out[k++] = b[i];
-    for (unsigned i = 0; unit[i] && k < 11; ++i) out[k++] = unit[i];
-    out[k] = 0;
+    /* eine Nachkommastelle unter 100, sonst ganzzahlig */
+    int neg = x < 0, t = (int)((neg ? -x : x) * 10.0f + 0.5f);
+    char *o = out; if (neg) *o++ = '-';
+    put_int(o, t >= 1000 ? (t + 5) / 10 : t / 10);
+    if (t < 1000) { o += strlen(o); *o++ = '.'; *o++ = (char)('0' + t % 10); *o = 0; }
+    strcat(out, unit);
 }
 static KC void fmt_hz(char out[12], float hz) { if (hz >= 1000.0f) fmt_num(out, hz / 1000.0f, "K"); else fmt_num(out, hz, "HZ"); }
 static KC void fmt_sec(char out[12], float s) { if (s < 1.0f) fmt_num(out, s * 1000.0f, "MS"); else fmt_num(out, s, "S"); }
@@ -466,7 +463,7 @@ static KA float lfo(struct lfo *L, float inc, int w)
 }
 
 /* Steuerrate: Tonhöhen, Filterkoeffizienten, Mischung */
-static KA void voice_control(struct voice *v)
+static KA KS void voice_control(struct voice *v)
 {
     const struct layer_dsp *L = &LD[v->layer];
     unsigned l = v->layer;
@@ -759,15 +756,7 @@ struct ks_record { uint32_t magic; uint8_t slot, track, version, pad; struct kas
 _Static_assert(sizeof(struct ks_record) * KS_PER_SECTOR <= FM1_FLASH_SECTOR_BYTES, "kaskade sector");
 static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 
-static KC int ks_space_free(void)
-{
-    /* Eine ältere, größere Sample-Bank darf nicht überschrieben werden. */
-    uint32_t header[4];
-    int r = fm1_flash_read(GROOVE_SAMPLE_OFFSET, header, sizeof header);
-    if (r) return r;
-    if (header[0] == 0x53314d46U && header[2] > GROOVE_KASKADE_OFFSET - GROOVE_SAMPLE_OFFSET) return GROOVE_PROJECT_TUNING_SPACE;
-    return 0;
-}
+static int ks_space_free(void) { return 0; }  /* Sample-Bank ist in dieser Ausgabe abgeschaltet */
 KC int kaskade_store(unsigned slot)
 {
     if (slot >= GROOVE_PROJECT_SLOTS) return -1;

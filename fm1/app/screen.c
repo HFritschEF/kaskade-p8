@@ -2112,6 +2112,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
     if (page == SOURCE) {
         int delta = controls->encoders[0] + controls->encoders[1] + controls->encoders[3] + controls->encoders[6];
         source_preview = (unsigned)((int)source_preview + delta % SOURCE_CHOICES + SOURCE_CHOICES) % SOURCE_CHOICES;
+        if (source_preview == GROOVE_SAMPLE) source_preview = delta < 0 ? GROOVE_SAMPLE - 1 : GROOVE_SOURCES; /* Sampler abgeschaltet */
         if (pressed & BUTTON(SAVE)) {
             if (source_preview == GROOVE_SOURCES) {
                 blocked_keys |= controls->keys;
@@ -2294,6 +2295,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                     int type = is_kaskade(track) ? GROOVE_SOURCES : (int)groove_source_type(track);
                     type = (type + (controls->encoders[1] + controls->encoders[3]) % SOURCE_CHOICES + SOURCE_CHOICES) %
                            SOURCE_CHOICES;
+                    if (type == GROOVE_SAMPLE) type = controls->encoders[1] + controls->encoders[3] < 0 ? GROOVE_SAMPLE - 1 : GROOVE_SOURCES;
                     source_preview = (unsigned)type;
                     source_result = 0;
                     page = SOURCE;
