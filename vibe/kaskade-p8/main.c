@@ -86,6 +86,14 @@ static void user_action(int load)
     } else notice = vibe_store_write(n, kaskade_patch_get(), sizeof(struct kaskade_patch)) ? "SAVE FAILED" : "SAVED";
     notice_at = vibe_frames();
 }
+/* Werk-Preset der gewählten Stimme überschreiben (1) oder Original zurückholen (0) */
+static void factory_action(int store)
+{
+    int r = store ? kaskade_factory_store(target) : kaskade_factory_reset(target);
+    notice = r == 1 ? "NO FACTORY PRESET LOADED" : r ? "FAILED" : store ? "PRESET OVERWRITTEN" : "ORIGINAL PRESET BACK";
+    notice_at = vibe_frames();
+    if (!r) touch();
+}
 static void edit(int col, int d)
 {
     unsigned p = PAGES[page].p[col];
@@ -95,6 +103,7 @@ static void edit(int col, int d)
         (void)n;
         if (col == 1) user_action(1);
         else if (col == 2 && d > 0) user_action(0);
+        else if (col == 3) factory_action(d > 0);
         return;
     }
     if (p == 255) {
@@ -160,12 +169,13 @@ static void tap(int x, int y)
     } else if (page == 1) {
         if (y >= USER_Y - 2 && y < USER_Y - 2 + 6 * LIST_H && x < 240) user = (y - USER_Y + 2) / LIST_H;
         else if (y >= 150 && y < 200 && x >= 260 && x < 450) user_action(x < 355);
+        else if (y >= 210 && y < 240 && x >= 260 && x < 450) factory_action(x < 355);
     }
 }
 
 static const char *const HELP[] = {"KEYS / MIDI / DAW", "play (up to 6 voices)", "F1-F6 (BOTTOM ROW)", "program, user, osc, filter, env, fx", "LEFT / RIGHT, DATA", "all 14 pages", "CLICK", "mode, voices, lists, LEDs, load / save",
     "ENCODER 1-4", "the four values", "ENCODER A", "voice: ALL or V1-V6 (Multi)", "ENCODER B", "next / previous preset",
-    "K1 K2 K3 K4 K5 K6", "program, osc, filter, env, lfo, fx", "PAGE USER SOUNDS", "6 own sounds: slot, load, save", "HOME", "this overview"};
+    "K1 K2 K3 K4 K5 K6", "program, osc, filter, env, lfo, fx", "PAGE USER SOUNDS", "6 own sounds; overwrite / restore a factory preset", "HOME", "this overview"};
 
 void vibe_on_event(const vibe_event *e)
 {
@@ -346,8 +356,16 @@ void vibe_on_draw(uint16_t *fb)
             vg_round(272 + i * 95, 170, 12, 8, 2, C_LEDOFF);
             vg_text(ub[i], 292 + i * 95, 166, VG_MED, C_CREAM, VG_LEFT);
         }
+        /* Werk-Preset der gewählten Stimme überschreiben */
+        unsigned fp = kp->layer_preset[layer()];
+        vg_text(fp < kaskade_preset_count() ? kaskade_preset_name(fp) : "NO FACTORY PRESET", 260, 204, VG_SMALL, C_AMBER, VG_LEFT);
+        static const char *const fb[2] = {"OVERWRITE", "ORIGINAL"};
+        for (int i = 0; i < 2; i++) {
+            vg_frame(260 + i * 95, 218, 90, 26, 2, i ? 0x6a655a : C_AMBER);
+            vg_text(fb[i], 305 + i * 95, 224, VG_SMALL, i ? C_LINE : C_AMBER, VG_CENTER);
+        }
         vg_text("CLICK A SLOT, THEN LOAD OR SAVE", 22, 236, VG_SMALL, C_LINE, VG_LEFT);
-        vg_text("OR: ENCODER 1 SLOT, 2 LOAD, 3 TURN RIGHT = SAVE", 22, 254, VG_SMALL, C_LINE, VG_LEFT);
+        vg_text("ENC 1 SLOT  2 LOAD  3 SAVE  4 PRESET +/-", 22, 254, VG_SMALL, C_LINE, VG_LEFT);
     }
     /* Vier Werte: auf Parameterseiten als Prophet-Drehknöpfe */
     vibe_link_page(PAGES[page].title);
@@ -355,9 +373,9 @@ void vibe_on_draw(uint16_t *fb)
         unsigned p = PAGES[page].p[c];
         const char *label; float fr; char v[12];
         if (p == 253) {
-            static const char *const ul[4] = {"SLOT", "LOAD", "SAVE", ""};
+            static const char *const ul[4] = {"SLOT", "LOAD", "SAVE", "PRESET"};
             label = ul[c]; fr = 0.0f;
-            if (!c) vg_itoa(user + 1, v); else { v[0] = 0; if (c < 3) { v[0] = 'T'; v[1] = 'U'; v[2] = 'R'; v[3] = 'N'; v[4] = 0; } }
+            if (!c) vg_itoa(user + 1, v); else { v[0] = 'T'; v[1] = 'U'; v[2] = 'R'; v[3] = 'N'; v[4] = 0; if (c == 3) { v[0] = '+'; v[1] = '/'; v[2] = '-'; v[3] = 0; } }
         } else if (p == 255) {
             label = c ? "PRESET" : "CATEGORY";
             if (c) vg_itoa(sel + 1, v); else { const char *t = kaskade_category_name((unsigned)cat); int i = 0; while (t[i] && i < 11) { v[i] = t[i]; i++; } v[i] = 0; }

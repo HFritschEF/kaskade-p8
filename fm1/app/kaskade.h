@@ -76,4 +76,8 @@ int kaskade_load(unsigned slot);   /* 0 geladen, 1 kein Eintrag (Werkzustand), <
 /* Eigene Klänge 0..KASKADE_USER_SLOTS-1: ganzer Klang, unabhängig vom Projekt */
 int kaskade_user_store(unsigned n);
 int kaskade_user_load(unsigned n);   /* 0 geladen, 1 leer, <0 Fehler */
+/* Werk-Preset der Stimme (layer < 0: Ebene 0) mit dem aktuellen Klang überschreiben / zurücksetzen.
+ * 0 ok, 1 kein Werk-Preset geladen, <0 Fehler */
+int kaskade_factory_store(int layer);
+int kaskade_factory_reset(int layer);
 #endif

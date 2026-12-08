@@ -697,11 +697,13 @@ KC unsigned kaskade_preset_category(unsigned i)
     for (unsigned c = 0; c < KP_CATEGORIES; ++c) if (i >= kp_categories[c].first && i < kp_categories[c].first + kp_categories[c].size) return c;
     return 0;
 }
+static void kp_override(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT]);
 KC void kaskade_preset_load(unsigned i, int layer)
 {
     if (i >= KP_COUNT) return;
     struct { uint8_t g[KG_COUNT], l[KL_COUNT]; char name[12]; } pr;
     kp_unpack(i, pr.g, pr.l, pr.name);
+    kp_override(i, pr.g, pr.l);   /* überschriebenes Werk-Preset? */
     if (layer >= 0 && layer < KASKADE_LAYERS) {
         memcpy(patch.l[layer], pr.l, KL_COUNT); patch.layer_preset[layer] = (uint8_t)i; derive_layer((unsigned)layer);
         return;
@@ -732,7 +734,42 @@ KC void kaskade_track_set(unsigned t)
 }
 void kaskade_mute(unsigned muted) { k_muted = !!muted; }
 
+/* Werk-Preset überschreiben: Klang der Stimme (bzw. des Instruments) wird zum Preset;
+ * gespeichert wird ein ganzer Klang, Ebene 0 enthält die Stimme. */
+static KC int kf_index(int layer, struct kaskade_patch *c)
+{
+    unsigned l = layer < 0 ? 0U : (unsigned)layer, i = patch.layer_preset[l];
+    if (i >= KP_COUNT) return -1;
+    *c = patch;
+    memcpy(c->l[0], patch.l[l], KL_COUNT);
+    return (int)i;
+}
 #ifdef KASKADE_VIBE
+int vibe_store_write(const char *name, const void *data, int bytes);
+int vibe_store_read(const char *name, void *data, int max_bytes);
+int vibe_store_delete(const char *name);
+static void kf_name(char n[5], unsigned i) { n[0] = 'f'; n[1] = (char)('0' + i / 100); n[2] = (char)('0' + i / 10 % 10); n[3] = (char)('0' + i % 10); n[4] = 0; }
+static void kp_override(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT])
+{
+    struct kaskade_patch o; char n[5]; kf_name(n, i);
+    if (vibe_store_read(n, &o, sizeof o) != (int)sizeof o) return;
+    memcpy(g, o.g, KG_COUNT); memcpy(l, o.l[0], KL_COUNT);
+}
+int kaskade_factory_store(int layer)
+{
+    struct kaskade_patch c; int i = kf_index(layer, &c); char n[5];
+    if (i < 0) return 1;
+    kf_name(n, (unsigned)i);
+    return vibe_store_write(n, &c, sizeof c) ? -1 : 0;
+}
+int kaskade_factory_reset(int layer)
+{
+    struct kaskade_patch c; int i = kf_index(layer, &c); char n[5];
+    if (i < 0) return 1;
+    kf_name(n, (unsigned)i); (void)vibe_store_delete(n);
+    kaskade_preset_load((unsigned)i, layer);
+    return 0;
+}
 void kaskade_set_rate(float sr) { k_sr = sr; derive_all(); }
 #else
 /* ======================================================================
@@ -744,47 +781,76 @@ _Static_assert(sizeof(struct ks_record) * KS_PER_SECTOR <= FM1_FLASH_SECTOR_BYTE
 _Static_assert(GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS <= 3 * KS_PER_SECTOR, "kaskade user slots");
 static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 
-static int ks_space_free(void) { return 0; }  /* Sample-Bank ist in dieser Ausgabe abgeschaltet */
-KC int kaskade_store(unsigned slot)
+/* Plätze: 0–15 Projekte, 16–21 eigene Klänge, ab 24 überschriebene Werk-Presets
+ * (Sektoren ab GROOVE_LIBRARY_OFFSET – ohne DX7 frei). */
+enum { KS_FACTORY0 = 3 * KS_PER_SECTOR, KS_SLOTS = KS_FACTORY0 + KP_COUNT };
+_Static_assert(!KASKADE_KEEP_DX7 && KS_SLOTS <= 7 * KS_PER_SECTOR, "kaskade factory copies");
+/* p = 0: Platz löschen */
+static KC int ks_write(unsigned slot, const struct kaskade_patch *p)
 {
-    if (slot >= GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS) return -1;
+    if (slot >= KS_SLOTS) return -1;
     if (fm1_flash_size() < GROOVE_FLASH_BYTES) return FM1_FLASH_UNAVAILABLE;
-    int r = ks_space_free();
-    if (r) return r;
     uint32_t addr = GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES;
-    r = fm1_flash_read(addr, ks_sector, sizeof ks_sector);
+    int r = fm1_flash_read(addr, ks_sector, sizeof ks_sector);
     if (r) return r;
-    struct ks_record rec;
-    memset(&rec, 0, sizeof rec);
-    rec.magic = KS_MAGIC; rec.slot = (uint8_t)slot; rec.track = (uint8_t)kaskade_track(); rec.version = 1; rec.patch = patch;
-    rec.crc = ~groove_crc32(~0U, &rec, offsetof(struct ks_record, crc));
     struct ks_record *all = (struct ks_record *)ks_sector;
-    unsigned at = slot % KS_PER_SECTOR;
     /* Fremde/gelöschte Einträge im selben Sektor gelten als leer */
     for (unsigned i = 0; i < KS_PER_SECTOR; ++i)
         if (all[i].magic != KS_MAGIC || all[i].crc != ~groove_crc32(~0U, &all[i], offsetof(struct ks_record, crc)))
             memset(&all[i], 0xff, sizeof all[i]);
-    all[at] = rec;
+    struct ks_record *rec = &all[slot % KS_PER_SECTOR];
+    memset(rec, 0xff, sizeof *rec);
+    if (p) {
+        rec->magic = KS_MAGIC; rec->slot = (uint8_t)slot; rec->track = (uint8_t)kaskade_track(); rec->version = 1; rec->pad = 0;
+        rec->patch = *p;
+        rec->crc = ~groove_crc32(~0U, rec, offsetof(struct ks_record, crc));
+    }
     r = fm1_flash_erase(addr);
     if (!r) r = fm1_flash_write(addr, ks_sector, KS_PER_SECTOR * sizeof(struct ks_record));
     return r;
 }
+static KC int ks_read(unsigned slot, struct ks_record *rec)
+{
+    uint32_t addr = GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES + (slot % KS_PER_SECTOR) * sizeof *rec;
+    int r = slot >= KS_SLOTS ? -1 : fm1_flash_size() < GROOVE_FLASH_BYTES ? FM1_FLASH_UNAVAILABLE : 0;
+    if (!r) r = fm1_flash_read(addr, rec, sizeof *rec);
+    if (!r && (rec->magic != KS_MAGIC || rec->slot != slot || rec->crc != ~groove_crc32(~0U, rec, offsetof(struct ks_record, crc)))) r = 1;
+    return r;
+}
+KC int kaskade_store(unsigned slot) { return slot < KS_FACTORY0 ? ks_write(slot, &patch) : -1; }
 KC int kaskade_load(unsigned slot)
 {
-    if (slot >= GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS) return -1;
+    if (slot >= KS_FACTORY0) return -1;
     unsigned proj = slot < GROOVE_PROJECT_SLOTS;
     struct ks_record rec;
-    uint32_t addr = GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES + (slot % KS_PER_SECTOR) * sizeof rec;
-    int r = fm1_flash_size() < GROOVE_FLASH_BYTES ? FM1_FLASH_UNAVAILABLE : ks_space_free();
-    if (!r) r = fm1_flash_read(addr, &rec, sizeof rec);
-    if (r || rec.magic != KS_MAGIC || rec.slot != slot || rec.crc != ~groove_crc32(~0U, &rec, offsetof(struct ks_record, crc))) {
+    int r = ks_read(slot, &rec);
+    if (r) {
         if (proj) kaskade_track_set(KASKADE_NONE);
-        return r ? r : 1;
+        return r;
     }
     kaskade_patch_set(&rec.patch);
     if (proj) kaskade_track_set(rec.track);
     lane_post(2U << 24);
     return 0;
+}
+static KC void kp_override(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT])
+{
+    struct ks_record rec;
+    if (ks_read(KS_FACTORY0 + i, &rec)) return;
+    memcpy(g, rec.patch.g, KG_COUNT); memcpy(l, rec.patch.l[0], KL_COUNT);
+}
+KC int kaskade_factory_store(int layer)
+{
+    struct kaskade_patch c; int i = kf_index(layer, &c);
+    return i < 0 ? 1 : ks_write(KS_FACTORY0 + (unsigned)i, &c);
+}
+KC int kaskade_factory_reset(int layer)
+{
+    struct kaskade_patch c; int i = kf_index(layer, &c);
+    if (i < 0) return 1;
+    int r = ks_write(KS_FACTORY0 + (unsigned)i, 0);
+    if (!r) kaskade_preset_load((unsigned)i, layer);
+    return r;
 }
 /* Eigene Klänge: Plätze hinter den Projekten (dritter Flash-Sektor) */
 #if KASKADE_USER_SLOTS

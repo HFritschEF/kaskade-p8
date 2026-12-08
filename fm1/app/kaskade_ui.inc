@@ -58,9 +58,9 @@ static void k_value(unsigned col, const char **label, char value[12])
         return;
     }
     if (p == 253) {
-        static const char *const ul[4] = {"SLOT", "LOAD", "SAVE", ""};
+        static const char *const ul[4] = {"SLOT", "LOAD", "SAVE", "PRESET"};
         *label = ul[col];
-        if (!col) decimal(value, (int)k_user + 1, 1); else strcpy(value, col < 3 ? "TURN" : "");
+        if (!col) decimal(value, (int)k_user + 1, 1); else strcpy(value, col < 3 ? "TURN" : "+/-");
         return;
     }
     /* Auswahl mit Namen, sonst Reglerwert 0..max */
@@ -201,6 +201,8 @@ static __attribute__((noinline)) void kaskade_draw(void)
         text(80, 98, "OF 6 OWN SOUNDS", 1, K_CREAM, BACK);
         text(14, 128, "K2 TURN = LOAD", 1, K_CREAM, BACK);
         text(14, 144, "K3 RIGHT = SAVE", 1, K_CREAM, BACK);
+        text(14, 164, "K4 RIGHT = OVERWRITE PRESET", 1, AMBER, BACK);
+        text(14, 176, "K4 LEFT = ORIGINAL PRESET", 1, K_LINE, BACK);
     }
     for (unsigned col = 0; col < 4; ++col) {
         const char *label; char value[12];
@@ -241,6 +243,11 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
                 notice = r ? "EMPTY SLOT" : "LOADED";
                 if (!r) { k_target = -1; groove_project_touch(); }
             } else if (col == 2 && d > 0) notice = kaskade_user_store(k_user) ? "SAVE FAILED" : "SAVED";
+            else if (col == 3) {
+                /* Werk-Preset der gewählten Stimme: rechts überschreiben, links Original */
+                int r = d > 0 ? kaskade_factory_store(k_target) : kaskade_factory_reset(k_target);
+                notice = r == 1 ? "NO FACTORY PRESET LOADED" : r ? "FAILED" : d > 0 ? "PRESET OVERWRITTEN" : "ORIGINAL PRESET BACK";
+            }
             notice_until = now + 1500U;
             continue;
         }
