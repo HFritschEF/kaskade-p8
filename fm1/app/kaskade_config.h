@@ -8,6 +8,10 @@
 #define KASKADE_MULTI_LAYERS 6
 #endif
 #ifndef KASKADE_USER_SLOTS
-#define KASKADE_USER_SLOTS 5
+#define KASKADE_USER_SLOTS 6
+#endif
+/* KASKADE_KEEP_DX7: 0 = DX7 ausgeblendet (Bibliothek, Editor), Platz für Kaskade */
+#ifndef KASKADE_KEEP_DX7
+#define KASKADE_KEEP_DX7 0
 #endif
 #endif

@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
 #include "instrument.h"
+#include "kaskade_config.h"
+/* Ausgeblendete Quellen: der Compiler entfernt ihre Seiten (DX7-Editor, Sampler) */
+#define IS_DX7(x) (KASKADE_KEEP_DX7 && (x) == GROOVE_DX7)
+#define IS_SMP(x) (0 && (x) == GROOVE_SAMPLE)
 #include "fm_patch.h"
 #include "version.h"
 #include "fm1_engine_control.h"
@@ -150,6 +154,15 @@ static const char *const source_names[] = {"DX7 FM", "BASS 303", "DRUM 808", "PS
 /* Kaskade (app/kaskade_ui.inc): Quelle 6 auf der SOURCE-Seite, eigene Bearbeitungsseite */
 enum { SOURCE_CHOICES = GROOVE_SOURCES + 1 };
 static const char *source_label(unsigned t, unsigned type);
+/* Sampler und (ohne DX7) FM sind nicht wählbar: beim Drehen überspringen */
+static unsigned source_skip(unsigned s, int delta)
+{
+    if (s == GROOVE_SAMPLE) s = delta < 0 ? GROOVE_SAMPLE - 1 : GROOVE_SOURCES;
+#if !KASKADE_KEEP_DX7
+    if (s == GROOVE_DX7) s = delta < 0 ? GROOVE_SOURCES : GROOVE_DX7 + 1;
+#endif
+    return s;
+}
 static unsigned is_kaskade(unsigned t);
 static void track_volume_edit(unsigned t, int delta);
 static unsigned track_volume(unsigned t, unsigned engine_volume);
@@ -535,14 +548,14 @@ static __attribute__((noinline)) void overview(const struct groove_view v[8])
             number(12, y + 5, t + 1, 1, 1, t == track ? BACK : colors[t], bg);
             paint_fill(7, y + 12, 3, 3, midi_active[t] ? GREEN : bg);
             char fm_name[8]={0}; uint8_t patch[156];
-            if (v[t].type==GROOVE_DX7 && !groove_fm_copy(t,patch,NULL)) memcpy(fm_name,patch+145,7);
+            if (IS_DX7(v[t].type) && !groove_fm_copy(t,patch,NULL)) memcpy(fm_name,patch+145,7);
             text(29, y + 1,
                  !v[t].ready                  ? "ERROR"
-                 : v[t].type == GROOVE_DX7    ? fm_name
+                 : IS_DX7(v[t].type)    ? fm_name
                  : v[t].type == GROOVE_303    ? (v[t].program ? "303 SQR" : "303 SAW")
                  : v[t].type == GROOVE_PSG    ? chip_names[v[t].program & 3U]
                  : v[t].type == GROOVE_PLUCK  ? "PLUCK"
-                 : v[t].type == GROOVE_SAMPLE ? "SAMPLER"
+                 : IS_SMP(v[t].type) ? "SAMPLER"
                                               : "808 KIT",
                  1, colors[t], BACK);
             text(29, y + 9,
@@ -800,7 +813,7 @@ static unsigned tone_parameter(unsigned col)
     if (type == GROOVE_303) return bass[col];
     if (type == GROOVE_PSG) return col ? 255 : 3;
     if (type == GROOVE_PLUCK) return pluck[col];
-    if (type == GROOVE_SAMPLE) return sample[col];
+    if (IS_SMP(type)) return sample[col];
     const char *name = col == 0 ? "Decay" : col == 1 ? "Attack" : col == 2 ? "Tone" : "Tune";
     for (unsigned i = 0; i < groove_tone_count(track, tone_part()); ++i) {
         const fm1_param_t *p = groove_tone_parameter(track, tone_part(), i);
@@ -846,7 +859,7 @@ static void tone_label(unsigned parameter, unsigned value, const fm1_param_t *p,
     else
         decimal(out,
                 (int)value - (((type == GROOVE_PSG || type == GROOVE_PLUCK) && parameter == 2) ||
-                                      (type == GROOVE_SAMPLE && parameter == 1)
+                                      (IS_SMP(type) && parameter == 1)
                                   ? 24
                                   : 0),
                 1);
@@ -866,7 +879,7 @@ static __attribute__((noinline)) void tone_draw(const uint8_t values[GROOVE_TONE
              type == GROOVE_303      ? "303 EDIT"
              : type == GROOVE_PSG    ? "PSG EDIT"
              : type == GROOVE_PLUCK  ? "PLUCK"
-             : type == GROOVE_SAMPLE ? "SAMPLER"
+             : IS_SMP(type) ? "SAMPLER"
                                      : "808 EDIT",
              2, colors[track], BACK);
         text(150, 38, "T", 1, colors[track], BACK);
@@ -889,7 +902,7 @@ static __attribute__((noinline)) void tone_draw(const uint8_t values[GROOVE_TONE
              : type == GROOVE_PLUCK ? "KEYS PLAY  KNOBS EDIT"
              : type == GROOVE_303
                  ? (view.mono ? "MONO SLIDE  MONO/POLY KEYS" : "POLY 4      MONO/POLY KEYS")
-             : type == GROOVE_SAMPLE ? "8 WHITE KEYS PLAY / SELECT"
+             : IS_SMP(type) ? "8 WHITE KEYS PLAY / SELECT"
                                      : page == FM_ENV ? "PRESETS DRUM  KEYS PLAY" : "PRESETS DRUM / KIT  KEYS PLAY",
              1, DIM, BACK);
         memset(cache->tile_cache, 0xff, sizeof cache->tile_cache);
@@ -914,7 +927,7 @@ static __attribute__((noinline)) void tone_draw(const uint8_t values[GROOVE_TONE
                 paint_fill(100, y, width, 8, colors[i]);
         }
     } else {
-        unsigned count = type == GROOVE_SAMPLE ? groove_pad_count(track) : GROOVE_DRUMS + (page != FM_ENV);
+        unsigned count = IS_SMP(type) ? groove_pad_count(track) : GROOVE_DRUMS + (page != FM_ENV);
         for (unsigned i = 0; i < count; ++i) {
             unsigned selected = i == part;
             if (cache->tile_cache[i] == selected)
@@ -1411,7 +1424,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
         }
         return;
     }
-    if (visible == FM_LFO && v->type != GROOVE_DX7) {
+    if (visible == FM_LFO && !IS_DX7(v->type)) {
         track_lfo_draw();
         return;
     }
@@ -1423,7 +1436,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
         steps(v);
     else if (visible == MIX)
         mix_draw(views);
-    else if (visible == TONE_EDIT || (visible == FM_ENV && v->type != GROOVE_DX7)) {
+    else if (visible == TONE_EDIT || (visible == FM_ENV && !IS_DX7(v->type))) {
         tone_draw(patch);
     } else {
         fm_draw(patch, &controls);
@@ -1494,7 +1507,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
             label = labels[t];
             color = colors[t];
             decimal(value, (int)track_volume(t, views[t].volume), 1);
-        } else if (visible == TONE_EDIT || (visible == FM_ENV && v->type != GROOVE_DX7)) {
+        } else if (visible == TONE_EDIT || (visible == FM_ENV && !IS_DX7(v->type))) {
             unsigned parameter = tone_parameter(col);
             const fm1_param_t *p = groove_tone_parameter(track, tone_part(), parameter);
             label = p ? p->name : "";
@@ -1544,7 +1557,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
                 label = visible != OVERVIEW && step_follow && v->playing ? "PLAY" : "STEP";
                 decimal(value, step_follow && v->playing ? v->play_step + 1U : cursor + 1U, 2);
             } else if (col == 2 && groove_pad_count(track) != 0) {
-                label = v->type == GROOVE_SAMPLE ? "SLOT" : "DRUM";
+                label = IS_SMP(v->type) ? "SLOT" : "DRUM";
                 decimal(value, drum + 1, 2);
             } else if (col == 2)
                 note_name(selected_note, value);
@@ -1572,7 +1585,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
                        : visible == STEPS    ? "PRESETS STEP  OCT PAGE  HOLD SEQ MORE"
                        : visible == MIX      ? "KEYS MUTE/SOLO  GLO / HOME BACK"
                        : visible == FM_EDIT  ? "BLACK OP  SELECT PAGE  EDIT BACK"
-                       : visible == FM_ENV && v->type != GROOVE_DX7 ? "ENV BACK  SELECT TRACK"
+                       : visible == FM_ENV && !IS_DX7(v->type) ? "ENV BACK  SELECT TRACK"
                        : visible == FM_ENV   ? "PRESETS ENV ON/OFF  HOME TRACKS"
                        : visible == TONE_EDIT && !advanced_edit
                            ? "HOLD EDIT MORE  SELECT TRACK"
@@ -1645,9 +1658,9 @@ static void draw(const struct fm1_ble_status *ble)
     }
     memset(frame_patch, 0, sizeof frame_patch);
     memset(&frame_controls, 0, sizeof frame_controls);
-    if (visible == TONE_EDIT || (visible == FM_ENV && groove_source_type(track) != GROOVE_DX7))
+    if (visible == TONE_EDIT || (visible == FM_ENV && !IS_DX7(groove_source_type(track))))
         groove_tone_copy(track, tone_part(), frame_patch);
-    else if (visible == FM_LFO && groove_source_type(track) != GROOVE_DX7)
+    else if (visible == FM_LFO && !IS_DX7(groove_source_type(track)))
         groove_lfo_copy(track, frame_patch);
     else if ((visible >= FM_EDIT && visible <= FM_LFO) || visible == NAME || visible == FM_QUICK)
         groove_fm_copy(track, frame_patch, &frame_controls);
@@ -1829,10 +1842,10 @@ static void select_track(int delta)
 {
     unsigned before = track;
     track = (unsigned)clamp((int)track + delta, 0, 7);
-    if (page == FM_QUICK && groove_source_type(track) != GROOVE_DX7) page = TONE_EDIT;
-    if (page == TONE_EDIT && !advanced_edit && groove_source_type(track) == GROOVE_DX7) page = FM_QUICK;
-    if ((groove_source_type(track) != GROOVE_DX7 && page == FM_EDIT) ||
-        (groove_source_type(track) == GROOVE_DX7 && page == TONE_EDIT)) page = OVERVIEW;
+    if (page == FM_QUICK && !IS_DX7(groove_source_type(track))) page = TONE_EDIT;
+    if (page == TONE_EDIT && !advanced_edit && IS_DX7(groove_source_type(track))) page = FM_QUICK;
+    if ((!IS_DX7(groove_source_type(track)) && page == FM_EDIT) ||
+        (IS_DX7(groove_source_type(track)) && page == TONE_EDIT)) page = OVERVIEW;
     if (page == KASKADE && !is_kaskade(track)) page = OVERVIEW;
     else if (is_kaskade(track) && (page == TONE_EDIT || page == FM_QUICK || page == FM_EDIT || page == FM_ENV)) page = KASKADE;
     if (before != track) {
@@ -1921,7 +1934,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
     }
     /* A project received over MIDI can replace the current instrument while
      * its editor is open. Leave editors that cannot apply to the new source. */
-    if (page == NAME && groove_source_type(track) != GROOVE_DX7)
+    if (page == NAME && !IS_DX7(groove_source_type(track)))
         page = OVERVIEW;
     if ((controls->buttons & (BUTTON(HOME) | BUTTON(SAVE))) == (BUTTON(HOME) | BUTTON(SAVE)) &&
         (pressed & (BUTTON(HOME) | BUTTON(SAVE)))) {
@@ -1976,7 +1989,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
         if (tapped) page = page == MIX ? music_page : MIX;
     }
     if ((controls->buttons & (BUTTON(EDIT) | BUTTON(REC))) == (BUTTON(EDIT) | BUTTON(REC)) &&
-        (pressed & (BUTTON(EDIT) | BUTTON(REC))) && groove_source_type(track) == GROOVE_DX7) {
+        (pressed & (BUTTON(EDIT) | BUTTON(REC))) && IS_DX7(groove_source_type(track))) {
         writing = rec_before_press;
         edit_down = glo_down = 0;
         page = NAME; name_cursor = 0;
@@ -1997,7 +2010,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
             if (page != EFFECTS) effects_page = 0;
             open_subpage(EFFECTS);
         } else if (pressed & BUTTON(SCL)) {
-            if (groove_source_type(track) == GROOVE_DX7) {
+            if (IS_DX7(groove_source_type(track))) {
                 op = operator_selected[track] < 6 ? operator_selected[track] : 0;
                 operator_selected[track] = (uint8_t)op;
                 operator_page[track][op] = (uint8_t)(page == FM_EDIT && fm_group == 4 ? 5 : 4);
@@ -2013,7 +2026,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
             else { page = KASKADE; if (which) k_page = jump[which]; else if (!k_page) k_sync_browser(); }
             edit_down = which == 0; edit_long = 1; edit_ms = now;
         } else if (pressed & BUTTON(EDIT)) {
-            unsigned edit = groove_source_type(track) == GROOVE_DX7 ? FM_QUICK : TONE_EDIT;
+            unsigned edit = IS_DX7(groove_source_type(track)) ? FM_QUICK : TONE_EDIT;
             edit_down = 1; edit_long = 0; edit_ms = now;
             page = page == FM_QUICK || page == FM_EDIT || page == edit ? music_page : edit;
             advanced_edit = 0;
@@ -2028,7 +2041,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
     if (edit_down && !edit_long && now - edit_ms >= 600U &&
         !(controls->buttons & (BUTTON(SEQ) | BUTTON(REC) | BUTTON(HOME)))) {
         edit_long = advanced_edit = 1;
-        page = is_kaskade(track) ? KASKADE : groove_source_type(track) == GROOVE_DX7 ? FM_EDIT : TONE_EDIT;
+        page = is_kaskade(track) ? KASKADE : IS_DX7(groove_source_type(track)) ? FM_EDIT : TONE_EDIT;
         goto controls_done;
     }
     if (arp_tap) {
@@ -2111,7 +2124,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
     if (page == SOURCE) {
         int delta = controls->encoders[0] + controls->encoders[1] + controls->encoders[3] + controls->encoders[6];
         source_preview = (unsigned)((int)source_preview + delta % SOURCE_CHOICES + SOURCE_CHOICES) % SOURCE_CHOICES;
-        if (source_preview == GROOVE_SAMPLE) source_preview = delta < 0 ? GROOVE_SAMPLE - 1 : GROOVE_SOURCES; /* Sampler abgeschaltet */
+        source_preview = source_skip(source_preview, delta);
         if (pressed & BUTTON(SAVE)) {
             if (source_preview == GROOVE_SOURCES) {
                 blocked_keys |= controls->keys;
@@ -2169,7 +2182,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
             else if (action == 15) { r = groove_timbre_export(track, (uint8_t *)&tone_clip, sizeof tone_clip); tone_clip_ready = !r; }
             else if (action == 16) r = tone_clip_ready ? groove_timbre_import(track, (uint8_t *)&tone_clip, sizeof tone_clip) : -1;
             else if (action == 17) {
-                if (groove_source_type(track) == GROOVE_DX7) { page = NAME; name_cursor = 0; }
+                if (IS_DX7(groove_source_type(track))) { page = NAME; name_cursor = 0; }
                 else r = -1;
             } else if (action == 18) { page = BLE; ble_view = ble_forget = ble_action = 0; ble_result = 0; }
             else {
@@ -2281,7 +2294,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
         }
         if (page != BLE) {
             unsigned tracks = page == OVERVIEW || page == STEPS || page == FM_QUICK || page == ARP_EDIT ||
-                page == EFFECTS || page == FM_ENV || (page == FM_LFO && groove_source_type(track) != GROOVE_DX7) ||
+                page == EFFECTS || page == FM_ENV || (page == FM_LFO && !IS_DX7(groove_source_type(track))) ||
                 (page == TONE_EDIT && !advanced_edit);
             select_track(tracks ? controls->encoders[0] : 0);
             {
@@ -2294,8 +2307,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                     int type = is_kaskade(track) ? GROOVE_SOURCES : (int)groove_source_type(track);
                     type = (type + (controls->encoders[1] + controls->encoders[3]) % SOURCE_CHOICES + SOURCE_CHOICES) %
                            SOURCE_CHOICES;
-                    if (type == GROOVE_SAMPLE) type = controls->encoders[1] + controls->encoders[3] < 0 ? GROOVE_SAMPLE - 1 : GROOVE_SOURCES;
-                    source_preview = (unsigned)type;
+                    source_preview = source_skip((unsigned)type, controls->encoders[1] + controls->encoders[3]);
                     source_result = 0;
                     page = SOURCE;
                     cache->shown_page = ~0U;
@@ -2377,10 +2389,10 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                         track_volume_edit(track, controls->encoders[4]);
                         groove_effects_edit(3, controls->encoders[5]);
                     }
-                } else if (page == FM_LFO && groove_source_type(track) != GROOVE_DX7) {
+                } else if (page == FM_LFO && !IS_DX7(groove_source_type(track))) {
                     for (unsigned i = 0; i < 4; ++i)
                         groove_lfo_edit(track, i, i < 2 ? fm_encoder_delta(2 + i, controls->encoders[2 + i]) : controls->encoders[2 + i]);
-                } else if (page == TONE_EDIT || (page == FM_ENV && groove_source_type(track) != GROOVE_DX7)) {
+                } else if (page == TONE_EDIT || (page == FM_ENV && !IS_DX7(groove_source_type(track)))) {
                     if (page == TONE_EDIT && groove_source_type(track) == GROOVE_303)
                         for (unsigned i = 8; i < 10; ++i)
                             if ((key_down & ~blocked_keys) & (1U << edit_keys[i]))
@@ -2508,12 +2520,12 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                         }
                     }
                 }
-                if (page == FM_ENV && groove_source_type(track) == GROOVE_DX7 && controls->encoders[6])
+                if (page == FM_ENV && IS_DX7(groove_source_type(track)) && controls->encoders[6])
                     groove_adsr_enable(track, controls->encoders[6] > 0);
                 if (controls->encoders[6] && page != ARP_EDIT && page != STEPS && page != FM_ENV && page != FM_LFO && page != EFFECTS && page != NAME && !(page == TONE_EDIT && groove_pad_count(track) != 0))
                     groove_control_edit(track, controls->encoders[6], 0, 0);
                 if (controls->encoders[1] && page != STEPS && page != ARP_EDIT) {
-                    if (groove_source_type(track) == GROOVE_DX7)
+                    if (IS_DX7(groove_source_type(track)))
                         groove_fm_edit(track, 134, fm_encoder_delta(1, controls->encoders[1]));
                     else
                         groove_control_edit(track, 0, 0, controls->encoders[1]);
@@ -2739,9 +2751,9 @@ int groove_screen_open(unsigned target)
     if (target > ARP_EDIT || target == PROJECT) return -1;
     boot_active = 0;
     unsigned quick = target == FM_QUICK;
-    if (quick && groove_source_type(track) != GROOVE_DX7) target = TONE_EDIT;
+    if (quick && !IS_DX7(groove_source_type(track))) target = TONE_EDIT;
     if ((target == FM_EDIT || target == NAME) &&
-        groove_source_type(track) != GROOVE_DX7) {
+        !IS_DX7(groove_source_type(track))) {
         if (target == FM_EDIT) target = TONE_EDIT;
         else return -1;
     }
@@ -2840,7 +2852,7 @@ const void *groove_screen_web_targets(void)
         web_target(6, 181, 222, 12, 6, 1, track, "SEQ PAGE", seq_page + 1, seq_pages[seq_page]);
     } else if (page == ARP_EDIT) {
         web_target(6, 176, 222, 16, 6, 1, track, "ARP PAGE", arp_page + 1, arp_page ? "SWING / HOLD" : "NOTES");
-    } else if (page == FM_EDIT || ((page == FM_ENV || page == FM_LFO) && type == GROOVE_DX7)) {
+    } else if (page == FM_EDIT || ((page == FM_ENV || page == FM_LFO) && IS_DX7(type))) {
         uint8_t patch[156]; struct groove_fm_controls controls;
         groove_fm_copy(track, patch, &controls);
         web_target(6, 178, 47, 15, 3, 134, track, "ALGORITHM", patch[134] + 1, NULL);
@@ -2856,7 +2868,7 @@ const void *groove_screen_web_targets(void)
             web_target(6, 142, 112, 17, 3, 141, track, "KEY SYNC", patch[141], patch[141] ? "ON" : "OFF");
             web_target(122, 142, 67, 17, 3, 143, track, "PM SENS", patch[143], NULL);
         }
-    } else if (page == TONE_EDIT || (page == FM_ENV && type != GROOVE_DX7)) {
+    } else if (page == TONE_EDIT || (page == FM_ENV && !IS_DX7(type))) {
         if (!groove_pad_count(track))
             for (unsigned col = 0; col < 4; ++col) web_alias(6, 74 + col * 24, 228, 19, col);
         if (page == TONE_EDIT && advanced_edit && groove_tone_count(track, tone_part()) > 4)

@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include "kaskade_config.h"
+#if KASKADE_KEEP_DX7
 
 /* Standard 128-byte, seven-bit VMEM voices need 112 bytes on Flash. Each
  * sector consequently has room for its own CRC/commit header. The shared
@@ -185,3 +187,16 @@ int groove_fm_library_write(unsigned index, const uint8_t raw[4096])
     if (!r) r=groove_fm_library_recover();
     fm1_engine_resume(); return r;
 }
+#else
+/* DX7 ausgeblendet: die Engine fragt beim Start noch nach Bibliothek und Programmen */
+void groove_fm_library_init(void) {}
+unsigned groove_fm_library_available(void) { return 0; }
+FM1_DSP_CODE void groove_fm_program(uint8_t p[156], unsigned program)
+{
+    (void)program;
+    for (unsigned i = 0; i < 156; ++i) p[i] = 0;
+}
+int groove_fm_library_recover(void) { return 0; }
+int groove_fm_library_read(unsigned index, uint8_t raw[4096]) { (void)index; (void)raw; return GROOVE_PROJECT_INVALID; }
+int groove_fm_library_write(unsigned index, const uint8_t raw[4096]) { (void)index; (void)raw; return GROOVE_PROJECT_INVALID; }
+#endif

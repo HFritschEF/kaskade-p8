@@ -4,6 +4,8 @@
  * (DX7-Bibliothek) haben Vorrang und füllen die Programme 1–128. */
 #include "fm_patch.h"
 #include <string.h>
+#include "kaskade_config.h"
+#if KASKADE_KEEP_DX7
 
 static uint8_t factory_raw[128];
 static unsigned factory_ready;
@@ -35,3 +37,4 @@ FM1_DSP_CODE void groove_fm_factory(uint8_t p[156], unsigned program)
 {
     groove_fm_unpack(p,groove_fm_factory_raw(program));
 }
+#endif

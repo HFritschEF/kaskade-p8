@@ -584,6 +584,14 @@ int groove_project_save_slot(unsigned slot)
     }
     return r;
 }
+/* Ohne DX7: Spuren, die (leerer Speicher, alte Projekte) noch DX7 sind, werden PSG */
+static void dx7_fixup(void)
+{
+#if !KASKADE_KEEP_DX7
+    for (unsigned t = 0; t < GROOVE_TRACKS; ++t)
+        if (groove_source_type(t) == GROOVE_DX7) (void)groove_source_set(t, GROOVE_PSG);
+#endif
+}
 int groove_project_load_slot(unsigned slot)
 {
     if (slot >= GROOVE_PROJECT_SLOTS)
@@ -613,6 +621,7 @@ int groove_project_load_slot(unsigned slot)
         groove_project_clean();
         (void)kaskade_load(slot);
     }
+    if (r != FM1_FLASH_BUSY) dx7_fixup();
     return r;
 }
 
@@ -647,6 +656,7 @@ int groove_project_import(const uint8_t *bytes, unsigned length)
         else
             tuning_zero();
         groove_project_touch();
+        dx7_fixup();
     }
     return r;
 }
