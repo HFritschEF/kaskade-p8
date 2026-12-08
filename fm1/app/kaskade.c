@@ -11,7 +11,11 @@
  * Divisionen von 64-Bit-Ganzzahlen, nur float-Arithmetik mit eigenen
  * Näherungen (exp2, tan, tanh, sin). */
 #include "kaskade.h"
+#ifdef KASKADE_VIBE
+#define GROOVE_TRACKS 8   /* VIBE-FM-Ausgabe: eine Spur, kein FM1-Projektspeicher */
+#else
 #include "instrument.h"
+#endif
 #include <string.h>
 
 #define KA FM1_AUDIO_CODE
@@ -31,7 +35,17 @@
 #else
 #define KS
 #endif
+#ifdef KASKADE_VIBE
+static float k_sr = 44100.0f;   /* Abtastrate des Hosts */
+#define KSR k_sr
+#else
 #define KSR 44100.0f
+#endif
+#if KASKADE_HAS_MULTI
+#define IS_POLY(m) ((m) == KASKADE_POLY || (m) == KASKADE_MULTI)
+#else
+#define IS_POLY(m) ((m) == KASKADE_POLY)
+#endif
 #define CTRL 8              /* Steuerrate: alle 8 Samples */
 #define PI_F 3.14159265f
 
@@ -60,7 +74,7 @@ static const fm1_param_t layer_params[KL_COUNT] = {
     {"GLIDE", 100, 0, 0}, {"ANALOG", 100, 40, 0}, {"VELOCITY", 100, 50, 0},
     {"PM FENV", 100, 50, 0}, {"PM OSC2", 100, 50, 0}, {"PM DEST", 7, 0, n_pm}, {"LEVEL", 84, 51, 0}};
 static const fm1_param_t global_params[KG_COUNT] = {
-    {"MODE", 3, 0, n_mode}, {"VOICES", 2, 2, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
+    {"MODE", KASKADE_HAS_MULTI ? 3 : 2, 0, n_mode}, {"VOICES", 2, 2, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
     {"SPREAD", 100, 50, 0}, {"MOD FX", 3, 0, n_fx}, {"FX MIX", 100, 40, 0}, {"FX RATE", 127, 60, 0},
     {"FX DEPTH", 100, 50, 0}, {"VOLUME", 127, 89, 0}, {"BEND", 2, 0, n_bend}};
 
@@ -166,6 +180,9 @@ static KC void derive_global(void)
 {
     const uint8_t *g = patch.g;
     GD.mode = g[KG_MODE]; GD.mvoices = 4 + g[KG_MVOICES]; GD.fx = g[KG_FX];
+#if KASKADE_HAS_MULTI && KASKADE_MULTI_LAYERS < 6
+    if (GD.mode == KASKADE_MULTI && GD.mvoices > KASKADE_LAYERS) GD.mvoices = KASKADE_LAYERS;
+#endif
     GD.udet = (float)g[KG_UDET] / 100.0f; GD.dist = (float)g[KG_DIST] / 100.0f;
     GD.fxmix = (float)g[KG_FXMIX] / 100.0f; GD.fxinc = v_fxrate(g[KG_FXRATE]) / KSR * (float)FM1_BLOCK_FRAMES;
     GD.fxdepth = (float)g[KG_FXDEPTH] / 100.0f;
@@ -250,7 +267,10 @@ static struct lfo LF[KASKADE_LAYERS], WH;
 static float lP[KASKADE_LAYERS], lF[KASKADE_LAYERS], lW[KASKADE_LAYERS];
 static uint8_t stack_n[16]; static unsigned stack_size;
 static uint32_t k_age, rng;
-static unsigned rr, sus, last_note;
+#if KASKADE_HAS_MULTI
+static unsigned rr;
+#endif
+static unsigned sus, last_note;
 static float bend_v, mw;
 static volatile unsigned active_mask;
 /* Bus-Effekte */
@@ -287,11 +307,12 @@ static KA KS void stack_remove(unsigned n)
 static KA KS void note_on(unsigned n, float vel)
 {
     int md = GD.mode;
-    if (md == KASKADE_POLY || md == KASKADE_MULTI) {
+    if (IS_POLY(md)) {
         unsigned N = (unsigned)GD.mvoices;
         if (N > KASKADE_VOICES) N = KASKADE_VOICES;
         struct voice *v = 0;
         for (unsigned i = 0; i < N; ++i) if (V[i].gate && V[i].note == n) { v = &V[i]; break; }
+#if KASKADE_HAS_MULTI
         if (!v && md == KASKADE_MULTI) {
             if (rr >= N) rr = 0;
             for (unsigned k = 0; k < N && !v; ++k) { unsigned i = rr + k; if (i >= N) i -= N; if (!V[i].act) v = &V[i]; }
@@ -299,6 +320,7 @@ static KA KS void note_on(unsigned n, float vel)
             if (!v) v = &V[rr];
             rr = v->idx + 1U; if (rr >= N) rr = 0;
         }
+#endif
         if (!v) {
             float best = 3e38f;
             for (unsigned i = 0; i < N; ++i) {
@@ -307,7 +329,11 @@ static KA KS void note_on(unsigned n, float vel)
                 if (sc < best) { best = sc; v = x; }
             }
         }
+#if KASKADE_HAS_MULTI
         v->layer = md == KASKADE_MULTI ? v->idx : 0;
+#else
+        v->layer = 0;
+#endif
         start(v, n, vel, 0, 1);
     } else {
         int leg = stack_size > 0;
@@ -320,7 +346,7 @@ static KA KS void note_on(unsigned n, float vel)
 static KA KS void note_off(unsigned n)
 {
     int md = GD.mode;
-    if (md == KASKADE_POLY || md == KASKADE_MULTI) {
+    if (IS_POLY(md)) {
         for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].gate && V[i].note == n) { if (sus) V[i].held = 1; else rel(&V[i]); }
         return;
     }
@@ -353,7 +379,9 @@ static KC void push(unsigned lane, uint32_t e)
     unsigned w = q->w;
     if (w - q->r >= QN) return;
     q->d[w & (QN - 1)] = e;
-#ifndef FM1_HOST_TEST
+#if defined(KASKADE_VIBE)
+    __atomic_thread_fence(__ATOMIC_RELEASE);   /* VIBE FM: Audio läuft in eigenem Thread */
+#elif !defined(FM1_HOST_TEST)
     __asm__ volatile("csync" ::: "memory");
 #endif
     q->w = w + 1U;
@@ -490,14 +518,24 @@ KA KS void kaskade_render_add(int32_t *output)
     /* Ereignisse übernehmen */
     for (unsigned lane = 0; lane < 2; ++lane) {
         struct ring *q = &rings[lane];
+#ifdef KASKADE_VIBE
+        unsigned w = q->w;
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        while (q->r != w) { uint32_t e = q->d[q->r & (QN - 1)]; __atomic_thread_fence(__ATOMIC_RELEASE); q->r = q->r + 1U; handle(e); }
+#else
         while (q->r != q->w) { uint32_t e = q->d[q->r & (QN - 1)]; q->r = q->r + 1U; handle(e); }
+#endif
     }
     if (!k_track1) return;
     unsigned any = 0;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) any |= V[i].act;
     if (!any && GD.fx == 0) { active_mask = 0; return; }
     /* LFOs je benutzter Ebene (Steuerrate über den ganzen Block) */
+#if KASKADE_HAS_MULTI
     unsigned nl = GD.mode == KASKADE_MULTI ? (unsigned)GD.mvoices : 1U;
+#else
+    const unsigned nl = 1U;
+#endif
     float wl = lfo(&WH, 5.5f * (float)FM1_BLOCK_FRAMES / KSR, 0);
     for (unsigned l = 0; l < nl && l < KASKADE_LAYERS; ++l) {
         const struct layer_dsp *L = &LD[l];
@@ -560,7 +598,11 @@ unsigned kaskade_active_mask(void) { return active_mask; }
 /* ======================================================================
  * Steuerung
  * ====================================================================== */
+#if defined(KASKADE_VIBE) && !defined(KASKADE_FM1_PRESETS)
+#include "kaskade_presets_full.inc"
+#else
 #include "kaskade_presets.inc"
+#endif
 
 static KC void defaults(struct kaskade_patch *p)
 {
@@ -618,14 +660,6 @@ KC void kaskade_global_edit(unsigned p, int delta)
     patch.g[p] = (uint8_t)nv; derive_global();
     if (p == KG_MODE || p == KG_MVOICES) lane_post(1U << 24);
 }
-KC void kaskade_copy_layer(unsigned from, int to)
-{
-    if (from >= KASKADE_LAYERS) return;
-    for (unsigned l = to < 0 ? 0 : (unsigned)to; l < (to < 0 ? KASKADE_LAYERS : (unsigned)to + 1U); ++l) {
-        if (l == from) continue;
-        memcpy(patch.l[l], patch.l[from], KL_COUNT); patch.layer_preset[l] = patch.layer_preset[from]; derive_layer(l);
-    }
-}
 
 unsigned kaskade_preset_count(void) { return KP_COUNT; }
 unsigned kaskade_category_count(void) { return KP_CATEGORIES; }
@@ -673,10 +707,15 @@ KC void kaskade_preset_load(unsigned i, int layer)
         return;
     }
     struct kaskade_patch c = patch;
-    unsigned multi = c.g[KG_MODE] == KASKADE_MULTI, mv = c.g[KG_MVOICES], vol = c.g[KG_VOLUME];
+#if KASKADE_HAS_MULTI
+    unsigned multi = c.g[KG_MODE] == KASKADE_MULTI, mv = c.g[KG_MVOICES];
+#endif
+    unsigned vol = c.g[KG_VOLUME];
     memcpy(c.g, pr.g, KG_COUNT);
     c.g[KG_VOLUME] = (uint8_t)vol;    /* Lautstärke ist Spurpegel, kein Klang */
+#if KASKADE_HAS_MULTI
     if (multi) { c.g[KG_MODE] = KASKADE_MULTI; c.g[KG_MVOICES] = (uint8_t)mv; }
+#endif
     for (unsigned l = 0; l < KASKADE_LAYERS; ++l) { memcpy(c.l[l], pr.l, KL_COUNT); c.layer_preset[l] = (uint8_t)i; }
     memcpy(c.name, pr.name, 12);
     kaskade_patch_set(&c);
@@ -693,18 +732,22 @@ KC void kaskade_track_set(unsigned t)
 }
 void kaskade_mute(unsigned muted) { k_muted = !!muted; }
 
+#ifdef KASKADE_VIBE
+void kaskade_set_rate(float sr) { k_sr = sr; derive_all(); }
+#else
 /* ======================================================================
- * Speicher: zwei Flash-Sektoren am Ende des Sample-Bereichs (je 8 Projektplätze)
+ * Speicher: Flash-Sektoren am Ende des Sample-Bereichs (je 8 Plätze: 16 Projekte, dann eigene Klänge)
  * ====================================================================== */
 enum { KS_MAGIC = 0x314b534bU, KS_PER_SECTOR = 8 };
 struct ks_record { uint32_t magic; uint8_t slot, track, version, pad; struct kaskade_patch patch; uint32_t crc; };
 _Static_assert(sizeof(struct ks_record) * KS_PER_SECTOR <= FM1_FLASH_SECTOR_BYTES, "kaskade sector");
+_Static_assert(GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS <= 3 * KS_PER_SECTOR, "kaskade user slots");
 static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 
 static int ks_space_free(void) { return 0; }  /* Sample-Bank ist in dieser Ausgabe abgeschaltet */
 KC int kaskade_store(unsigned slot)
 {
-    if (slot >= GROOVE_PROJECT_SLOTS) return -1;
+    if (slot >= GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS) return -1;
     if (fm1_flash_size() < GROOVE_FLASH_BYTES) return FM1_FLASH_UNAVAILABLE;
     int r = ks_space_free();
     if (r) return r;
@@ -728,17 +771,24 @@ KC int kaskade_store(unsigned slot)
 }
 KC int kaskade_load(unsigned slot)
 {
-    if (slot >= GROOVE_PROJECT_SLOTS) return -1;
+    if (slot >= GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS) return -1;
+    unsigned proj = slot < GROOVE_PROJECT_SLOTS;
     struct ks_record rec;
     uint32_t addr = GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES + (slot % KS_PER_SECTOR) * sizeof rec;
     int r = fm1_flash_size() < GROOVE_FLASH_BYTES ? FM1_FLASH_UNAVAILABLE : ks_space_free();
     if (!r) r = fm1_flash_read(addr, &rec, sizeof rec);
     if (r || rec.magic != KS_MAGIC || rec.slot != slot || rec.crc != ~groove_crc32(~0U, &rec, offsetof(struct ks_record, crc))) {
-        kaskade_track_set(KASKADE_NONE);
+        if (proj) kaskade_track_set(KASKADE_NONE);
         return r ? r : 1;
     }
     kaskade_patch_set(&rec.patch);
-    kaskade_track_set(rec.track);
+    if (proj) kaskade_track_set(rec.track);
     lane_post(2U << 24);
     return 0;
 }
+/* Eigene Klänge: Plätze hinter den Projekten (dritter Flash-Sektor) */
+#if KASKADE_USER_SLOTS
+KC int kaskade_user_store(unsigned n) { return kaskade_store(GROOVE_PROJECT_SLOTS + n); }
+KC int kaskade_user_load(unsigned n) { return kaskade_load(GROOVE_PROJECT_SLOTS + n); }
+#endif
+#endif

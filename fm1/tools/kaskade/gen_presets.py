@@ -55,12 +55,14 @@ def short(n):
 KEEP = os.environ.get('KASKADE_KEEP') or open(os.path.join(here, 'keep.txt')).read().strip()
 # Zeilen „KATEGORIE: Name, Name, …“ oder „KATEGORIE=Anzahl“
 quota, chosen = {}, {}
+if KEEP.strip().upper() == 'ALL':
+    KEEP = '\n'.join('%s=999' % c for c, _ in L.LIBRARY)
 for line in KEEP.splitlines():
     if ':' in line:
         c, n = line.split(':', 1); chosen[c.strip().upper()] = [x.strip() for x in n.split(',') if x.strip()]
     else:
-        for x in line.replace(',', ' ').split():
-            k, v = x.split('='); quota[k.strip().upper()] = int(v)
+        for x in line.split(';'):
+            if '=' in x: k, v = x.split('='); quota[k.strip().upper()] = int(v)
 cats, pres, names, full, fullidx = [], [], set(), 0, []
 for cname, plist in L.LIBRARY:
     base = full; full += len(plist)

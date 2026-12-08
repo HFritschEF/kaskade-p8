@@ -46,6 +46,11 @@ jobs:
   firmware:
     needs: engine-test
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ausbaustufen zum Vergleich: Multi mit 6 / 4 Klängen, ohne Multi
+        multi: [6, 4, 0]
     timeout-minutes: 90
     defaults:
       run:
@@ -110,6 +115,12 @@ jobs:
           Write-Host "Toolchain: $pi32"
           "FM1_PI32_TOOLCHAIN=$pi32" >> $env:GITHUB_ENV
 
+      - name: Ausbaustufe einstellen (Multi ${{ matrix.multi }})
+        run: |
+          $f = 'app/kaskade_config.h'
+          (Get-Content $f) -replace '#define KASKADE_MULTI_LAYERS \d+', '#define KASKADE_MULTI_LAYERS ${{ matrix.multi }}' | Set-Content $f
+          Select-String -Path $f -Pattern 'define KASKADE_'
+
       - name: Firmware und Workbench bauen
         shell: cmd
         env:
@@ -130,7 +141,7 @@ jobs:
       - name: Ergebnis hochladen
         uses: actions/upload-artifact@v4
         with:
-          name: Kaskade-FM1-Firmware
+          name: Kaskade-FM1-Firmware-Multi${{ matrix.multi }}
           path: |
             fm1/build/official-web/FM1-Official-Open-Source.html
             fm1/build/official-web/SHA256SUMS.txt

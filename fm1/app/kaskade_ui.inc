@@ -7,6 +7,9 @@
 #define KP_G(x) (64 + (x))
 static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"PROGRAM", {255, 255, KP_G(KG_MODE), KP_G(KG_MVOICES)}},
+#if KASKADE_USER_SLOTS
+    {"USER SOUNDS", {253, 253, 253, 253}},   /* Platz, Laden, Speichern */
+#endif
     {"OSCILLATORS", {KL_O1OCT, KL_O1WAVE, KL_O2OCT, KL_O2WAVE}},
     {"OSC 2 / GLIDE", {KL_O2FREQ, KL_O2FINE, KL_SYNC, KL_GLIDE}},
     {"MIXER", {KL_M1, KL_M2, KL_MSUB, KL_MNOISE}},
@@ -20,7 +23,7 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_SPREAD), KP_G(KG_VOLUME)}},
     {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}}};
 enum { K_PAGES = sizeof k_pages / sizeof k_pages[0] };
-static unsigned k_page, k_cat, k_sel;
+static unsigned k_page, k_cat, k_sel, k_user;
 static int k_target;   /* -1: alle Stimmen (in groove_screen_init gesetzt) */
 
 static unsigned is_kaskade(unsigned t) { return kaskade_track() == t; }
@@ -39,7 +42,12 @@ static const char *source_label(unsigned t, unsigned type)
 {
     return is_kaskade(t) ? "KASKADE" : source_names[type < GROOVE_SOURCES ? type : 0];
 }
+#if KASKADE_HAS_MULTI
 static unsigned k_layer(void) { return k_target < 0 ? 0U : (unsigned)k_target; }
+static int k_voices(const struct kaskade_patch *kp) { int n = 4 + kp->g[KG_MVOICES]; return n < KASKADE_LAYERS ? n : KASKADE_LAYERS; }
+#else
+#define k_layer() 0U
+#endif
 static void k_value(unsigned col, const char **label, char value[12])
 {
     const struct kaskade_patch *kp = kaskade_patch_get();
@@ -47,6 +55,12 @@ static void k_value(unsigned col, const char **label, char value[12])
     if (p == 255) {
         if (!col) { *label = "CATEGORY"; strncpy(value, kaskade_category_name(k_cat), 11); value[11] = 0; }
         else { *label = "PRESET"; decimal(value, (int)k_sel + 1, 2); }
+        return;
+    }
+    if (p == 253) {
+        static const char *const ul[4] = {"SLOT", "LOAD", "SAVE", ""};
+        *label = ul[col];
+        if (!col) decimal(value, (int)k_user + 1, 1); else strcpy(value, col < 3 ? "TURN" : "");
         return;
     }
     /* Auswahl mit Namen, sonst Reglerwert 0..max */
@@ -68,7 +82,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
     unsigned mask = kaskade_active_mask(), multi = kp->g[KG_MODE] == KASKADE_MULTI;
     if (!paint_rendering) {
         uint32_t sig = signature(k_page * 977U + (unsigned)(k_target + 1) * 31U + track, kp, sizeof *kp);
-        sig = sig * 33U + mask; sig = sig * 33U + k_cat; sig = sig * 33U + k_sel;
+        sig = sig * 33U + mask; sig = sig * 33U + k_cat; sig = sig * 33U + k_sel; sig = sig * 33U + k_user;
         if (notice) sig = signature(sig, notice, (unsigned)strlen(notice));
         if (cache->middle_cache == sig) return;
         cache->middle_cache = sig;
@@ -79,8 +93,9 @@ static __attribute__((noinline)) void kaskade_draw(void)
     text(104, 40, "T", 1, colors[track], BACK); number(110, 40, track + 1, 1, 1, colors[track], BACK);
     number(196, 40, k_page + 1, 2, 1, TEXT, BACK); text(208, 40, "/", 1, DIM, BACK); number(214, 40, K_PAGES, 2, 1, TEXT, BACK);
     text(8, 56, k_pages[k_page].title, 1, ACCENT, BACK);
+#if KASKADE_HAS_MULTI
     /* Stimmen: ALL, 1–6 – gefüllt = klingt, Rahmen = Bearbeitungsziel */
-    unsigned nv = 4U + kp->g[KG_MVOICES];
+    unsigned nv = (unsigned)k_voices(kp);
     for (unsigned i = 0; i < 7; ++i) {
         unsigned x = 8 + i * 32, y = 68, sel = (int)i - 1 == k_target, on = i && (mask >> (i - 1)) & 1U;
         unsigned avail = !i || (i <= nv && (multi || k_target >= 0 || i == 1));
@@ -92,6 +107,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
         text(x + 4, y + 4, vn[i], 1,
              sel ? BACK : avail ? TEXT : DIM, bg);
     }
+#endif
     if (k_page == 0) {
         /* Browser: Liste der Kategorie, Auswahl hervorgehoben */
         unsigned n = kaskade_category_size(k_cat), first = k_sel < 2 ? 0 : k_sel - 2;
@@ -103,11 +119,14 @@ static __attribute__((noinline)) void kaskade_draw(void)
             number(10, y + 4, first + r + 1, 2, 1, at ? ACCENT : DIM, bg);
             text(30, y + 4, kaskade_preset_name(i), 1, at ? TEXT : DIM, bg);
         }
+#if KASKADE_HAS_MULTI
         text(8, 178, k_target < 0 ? (multi ? "INTO ALL VOICES" : "WHOLE SOUND")
                                   : "INTO THIS VOICE", 1, DIM, BACK);
+#endif
     } else {
         for (unsigned i = 0; i < 4; ++i) {
             unsigned p = k_pages[k_page].p[i], y = 92 + i * 22, value, mx;
+            if (p == 253) break;
             const char *label; char shown[12];
             k_value(i, &label, shown);
             if (p >= 64) { value = kp->g[p - 64]; mx = kaskade_global_param(p - 64)->max; }
@@ -135,8 +154,9 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
         if (!k_page) k_sync_browser();
     }
     const struct kaskade_patch *kp = kaskade_patch_get();
+#if KASKADE_HAS_MULTI
     if (controls->encoders[6]) {
-        int nv = 4 + kp->g[KG_MVOICES];
+        int nv = k_voices(kp);
         int t = clamp(k_target + controls->encoders[6], -1, nv - 1);
         if (t >= 0 && kp->g[KG_MODE] != KASKADE_MULTI) {
             kaskade_global_edit(KG_MODE, KASKADE_MULTI - kp->g[KG_MODE]);
@@ -145,10 +165,23 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
         k_target = t;
         if (!k_page) k_sync_browser();
     }
+#endif
     for (unsigned col = 0; col < 4; ++col) {
         int d = controls->encoders[2 + col];
         if (!d) continue;
         unsigned p = k_pages[k_page].p[col];
+#if KASKADE_USER_SLOTS
+        if (p == 253) {
+            if (!col) k_user = (unsigned)clamp((int)k_user + d, 0, KASKADE_USER_SLOTS - 1);
+            else if (col == 1) {
+                int r = kaskade_user_load(k_user);
+                notice = r ? "EMPTY SLOT" : "LOADED";
+                if (!r) { k_target = -1; groove_project_touch(); }
+            } else if (col == 2 && d > 0) notice = kaskade_user_store(k_user) ? "SAVE FAILED" : "SAVED";
+            notice_until = now + 1500U;
+            continue;
+        }
+#endif
         if (p == 255) {
             if (!col) { k_cat = (unsigned)clamp((int)k_cat + d, 0, (int)kaskade_category_count() - 1); k_sel = 0; }
             else {
@@ -160,8 +193,10 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
         if (p >= 64) {
             const fm1_param_t *g = kaskade_global_param(p - 64);
             kaskade_global_edit(p - 64, g->names ? d : fm_encoder_delta(2 + col, (int16_t)d));
+#if KASKADE_HAS_MULTI
             if (p - 64 == KG_MODE && kaskade_patch_get()->g[KG_MODE] != KASKADE_MULTI) k_target = -1;
-            if (p - 64 == KG_MVOICES && k_target >= 4 + (int)kaskade_patch_get()->g[KG_MVOICES]) k_target = -1;
+            if (p - 64 == KG_MVOICES && k_target >= k_voices(kaskade_patch_get())) k_target = -1;
+#endif
         } else {
             const fm1_param_t *l = kaskade_layer_param(p);
             kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI ? k_target : -1, p, l->names ? d : fm_encoder_delta(2 + col, (int16_t)d));

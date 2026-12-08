@@ -7,8 +7,10 @@
 #define KASKADE_H
 #include "fm1.h"
 #include "fm1_param.h"
+#include "kaskade_config.h"
+#define KASKADE_HAS_MULTI (KASKADE_MULTI_LAYERS > 0)
 
-enum { KASKADE_VOICES = 6, KASKADE_LAYERS = 6, KASKADE_NONE = 255 };
+enum { KASKADE_VOICES = 6, KASKADE_LAYERS = KASKADE_HAS_MULTI ? KASKADE_MULTI_LAYERS : 1, KASKADE_NONE = 255 };
 /* Parameter einer Stimmen-Ebene (Layer), als Reglerstellung 0..max. */
 enum {
     KL_O1OCT, KL_O1WAVE, KL_O2OCT, KL_O2FREQ, KL_O2FINE, KL_O2WAVE, KL_SYNC,
@@ -44,7 +46,6 @@ void kaskade_patch_set(const struct kaskade_patch *p);
 void kaskade_layer_edit(int layer, unsigned p, int delta);
 void kaskade_layer_value(int layer, unsigned p, unsigned value);
 void kaskade_global_edit(unsigned p, int delta);
-void kaskade_copy_layer(unsigned from, int to);
 
 /* Werk-Presets */
 unsigned kaskade_preset_count(void);
@@ -72,4 +73,7 @@ FM1_AUDIO_CODE void kaskade_render_add(int32_t *output);
 /* ---- Speicher je Projektplatz (Control-Task, Flash) ---- */
 int kaskade_store(unsigned slot);
 int kaskade_load(unsigned slot);   /* 0 geladen, 1 kein Eintrag (Werkzustand), <0 Fehler */
+/* Eigene Klänge 0..KASKADE_USER_SLOTS-1: ganzer Klang, unabhängig vom Projekt */
+int kaskade_user_store(unsigned n);
+int kaskade_user_load(unsigned n);   /* 0 geladen, 1 leer, <0 Fehler */
 #endif
