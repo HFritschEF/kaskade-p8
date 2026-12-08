@@ -75,6 +75,36 @@ static void k_sync_browser(void)
     unsigned i = kaskade_patch_get()->layer_preset[k_layer()];
     if (i < kaskade_preset_count()) { k_cat = kaskade_preset_category(i); k_sel = i - kaskade_category_first(k_cat); }
 }
+/* ---- Optik im Stil eines Prophet-Panels der 80er: schwarz, cremefarbene Beschriftung,
+ *      Holzwangen, rote 7-Segment-Programmanzeige, rote Stimmen-LEDs, Drehknöpfe ---- */
+enum { K_CREAM = 0xf79a, K_LINE = 0x9490, K_LED = 0xf862, K_LEDOFF = 0x3000, K_WOOD = 0x69e3, K_WOODD = 0x4942,
+       K_KNOB = 0x2945, K_RIM = 0x6b6d, K_SEL = 0x4800 };
+static void k_disc(int cx, int cy, int r, uint16_t c)
+{
+    for (int dy = -r; dy <= r; ++dy) {
+        int w = r;
+        while (w * w + dy * dy > r * r) --w;
+        paint_fill((unsigned)(cx - w), (unsigned)(cy + dy), (unsigned)(2 * w + 1), 1, c);
+    }
+}
+static void k_ctext(int cx, int y, const char *t, uint16_t c)
+{
+    text((unsigned)(cx - 3 * (int)strlen(t)), (unsigned)y, t, 1, c, BACK);
+}
+static void k_seg7(unsigned x, unsigned y, unsigned d)
+{
+    static const uint8_t m[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+    static const uint8_t r[7][4] = {{2, 0, 6, 2}, {8, 2, 2, 7}, {8, 11, 2, 7}, {2, 18, 6, 2}, {0, 11, 2, 7}, {0, 2, 2, 7}, {2, 9, 6, 2}};
+    for (unsigned i = 0; i < 7; ++i) paint_fill(x + r[i][0], y + r[i][1], r[i][2], r[i][3], (m[d % 10] >> i) & 1 ? K_LED : K_LEDOFF);
+}
+/* Abschnittslinie mit Titel, wie die Felder auf der Frontplatte */
+static void k_section(unsigned y, const char *t)
+{
+    paint_fill(6, y + 3, 228, 1, K_LINE);
+    text(14, y, " ", 1, K_CREAM, BACK);
+    text(20, y, t, 1, K_CREAM, BACK);
+    text(20 + 6 * (unsigned)strlen(t), y, " ", 1, K_CREAM, BACK);
+}
 static __attribute__((noinline)) void kaskade_draw(void)
 {
     if (paint_rendering && paint_top + PAINT_ROWS <= 32) return;
@@ -89,62 +119,80 @@ static __attribute__((noinline)) void kaskade_draw(void)
     }
     paint_fill(0, 32, 240, 208, BACK);
     memset(cache->foot_cache, 0xff, sizeof cache->foot_cache);
-    text(8, 36, "KASKADE", 2, colors[track], BACK);
-    text(104, 40, "T", 1, colors[track], BACK); number(110, 40, track + 1, 1, 1, colors[track], BACK);
-    number(196, 40, k_page + 1, 2, 1, TEXT, BACK); text(208, 40, "/", 1, DIM, BACK); number(214, 40, K_PAGES, 2, 1, TEXT, BACK);
-    text(8, 56, k_pages[k_page].title, 1, ACCENT, BACK);
+    /* Holzwangen */
+    for (unsigned y = 32; y < 240; y += 2) {
+        uint16_t c = (y * 5 / 4) % 7 < 2 ? K_WOODD : K_WOOD;
+        paint_fill(0, y, 3, 2, c); paint_fill(237, y, 3, 2, c);
+    }
+    text(8, 36, "KASKADE", 2, K_CREAM, BACK);
+    text(96, 36, "P8", 2, K_LED, BACK);
+    text(132, 36, "T", 1, K_LINE, BACK); number(138, 36, track + 1, 1, 1, K_CREAM, BACK);
+    number(132, 46, k_page + 1, 2, 1, K_LINE, BACK); text(144, 46, "/", 1, K_LINE, BACK); number(150, 46, K_PAGES, 2, 1, K_LINE, BACK);
+    /* Programmanzeige: Werk-Preset der gewählten Stimme */
+    unsigned pi = kp->layer_preset[k_layer()], pn = pi < kaskade_preset_count() ? pi - kaskade_category_first(kaskade_preset_category(pi)) + 1 : 0;
+    paint_fill(190, 34, 44, 24, K_SEL);
+    k_seg7(198, 36, pn / 10); k_seg7(214, 36, pn);
+    k_section(62, k_pages[k_page].title);
 #if KASKADE_HAS_MULTI
-    /* Stimmen: ALL, 1–6 – gefüllt = klingt, Rahmen = Bearbeitungsziel */
+    /* Stimmen-LEDs: leuchtet = klingt, Rahmen = Bearbeitungsziel */
     unsigned nv = (unsigned)k_voices(kp);
     for (unsigned i = 0; i < 7; ++i) {
-        unsigned x = 8 + i * 32, y = 68, sel = (int)i - 1 == k_target, on = i && (mask >> (i - 1)) & 1U;
-        unsigned avail = !i || (i <= nv && (multi || k_target >= 0 || i == 1));
-        uint16_t bg = sel ? colors[track] : on ? PANEL : BACK;
-        paint_fill(x, y, 28, 15, bg);
-        if (!sel) frame(x, y, 28, 15, avail ? DIM : PANEL);
-        if (on) paint_fill(x + 22, y + 2, 4, 4, GREEN);
-        static const char *const vn[7] = {"ALL", "V1", "V2", "V3", "V4", "V5", "V6"};
-        text(x + 4, y + 4, vn[i], 1,
-             sel ? BACK : avail ? TEXT : DIM, bg);
+        unsigned x = 10 + i * 32, y = 74, sel = (int)i - 1 == k_target;
+        unsigned avail = !i || (i <= nv && (multi || i == 1));
+        if (sel || (!i && k_target < 0)) frame(x - 3, y - 3, 28, 14, K_CREAM);
+        if (!i) { text(x + 2, y, "ALL", 1, K_CREAM, BACK); continue; }
+        paint_fill(x, y + 1, 6, 5, (mask >> (i - 1)) & 1U ? K_LED : K_LEDOFF);
+        number(x + 10, y, (int)i, 1, 1, avail ? K_CREAM : K_LINE, BACK);
     }
 #endif
     if (k_page == 0) {
-        /* Browser: Liste der Kategorie, Auswahl hervorgehoben */
+        /* Programmliste: gewählte Zeile wie ein beleuchtetes Feld */
         unsigned n = kaskade_category_size(k_cat), first = k_sel < 2 ? 0 : k_sel - 2;
         if (n > 5 && first > n - 5) first = n - 5;
         for (unsigned r = 0; r < 5 && first + r < n; ++r) {
-            unsigned i = kaskade_category_first(k_cat) + first + r, y = 90 + r * 17, at = first + r == k_sel;
-            uint16_t bg = at ? PANEL : BACK;
-            paint_fill(6, y, 228, 15, bg);
-            number(10, y + 4, first + r + 1, 2, 1, at ? ACCENT : DIM, bg);
-            text(30, y + 4, kaskade_preset_name(i), 1, at ? TEXT : DIM, bg);
+            unsigned i = kaskade_category_first(k_cat) + first + r, y = 94 + r * 17, at = first + r == k_sel;
+            uint16_t bg = at ? K_SEL : BACK;
+            paint_fill(6, y - 4, 228, 15, bg);
+            number(12, y, first + r + 1, 2, 1, K_LED, bg);
+            text(34, y, kaskade_preset_name(i), 1, at ? K_CREAM : K_LINE, bg);
         }
 #if KASKADE_HAS_MULTI
-        text(8, 178, k_target < 0 ? (multi ? "INTO ALL VOICES" : "WHOLE SOUND")
-                                  : "INTO THIS VOICE", 1, DIM, BACK);
+        text(8, 182, k_target < 0 ? (multi ? "INTO ALL VOICES" : "WHOLE SOUND") : "INTO THIS VOICE", 1, K_LINE, BACK);
 #endif
-    } else {
+    } else if (k_pages[k_page].p[0] != 253) {
+        /* Vier Drehknöpfe mit Zeiger, Name darunter, Wert in Rot */
         for (unsigned i = 0; i < 4; ++i) {
-            unsigned p = k_pages[k_page].p[i], y = 92 + i * 22, value, mx;
-            if (p == 253) break;
+            static const int8_t dir[28][2] = {{-7,7},{-8,6},{-9,4},{-10,3},{-10,1},{-10,-1},{-10,-3},{-9,-4},{-8,-6},{-7,-7},{-6,-8},{-4,-9},{-3,-10},{-1,-10},
+                                              {1,-10},{3,-10},{4,-9},{6,-8},{7,-7},{8,-6},{9,-4},{10,-3},{10,-1},{10,1},{10,3},{9,4},{8,6},{7,7}};
+            unsigned p = k_pages[k_page].p[i], value, mx;
+            int cx = 36 + 56 * (int)i, cy = 112;
             const char *label; char shown[12];
             k_value(i, &label, shown);
             if (p >= 64) { value = kp->g[p - 64]; mx = kaskade_global_param(p - 64)->max; }
             else { value = kp->l[k_layer()][p]; mx = kaskade_layer_param(p)->max; }
-            text(8, y, label, 1, p >= 64 ? AMBER : DIM, BACK);
-            text(64, y, shown, 1, TEXT, BACK);
-            paint_fill(140, y, 92, 8, PANEL);
-            unsigned width = mx ? value * 92U / mx : 0;
-            if (width) paint_fill(140, y, width, 8, colors[i]);
+            for (unsigned k = 0; k < 28; k += 3) paint_fill((unsigned)(cx + dir[k][0] * 19 / 10), (unsigned)(cy + dir[k][1] * 19 / 10), 2, 2, K_LINE);
+            k_disc(cx, cy, 14, K_RIM);
+            k_disc(cx, cy, 12, K_KNOB);
+            const int8_t *d = dir[mx ? value * 27U / mx : 0];
+            line(cx, cy, cx + d[0], cy + d[1], K_CREAM);
+            line(cx + 1, cy, cx + 1 + d[0], cy + d[1], K_CREAM);
+            k_ctext(cx, 134, label, p >= 64 ? AMBER : K_CREAM);
+            k_ctext(cx, 146, shown, K_LED);
         }
-        text(8, 182, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = GLOBAL", 1, DIM, BACK);
+        text(8, 182, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = GLOBAL", 1, K_LINE, BACK);
+    } else {
+        text(14, 96, "SLOT", 1, K_LINE, BACK);
+        k_seg7(48, 92, k_user + 1);
+        text(80, 98, "OF 6 OWN SOUNDS", 1, K_CREAM, BACK);
+        text(14, 128, "K2 TURN = LOAD", 1, K_CREAM, BACK);
+        text(14, 144, "K3 RIGHT = SAVE", 1, K_CREAM, BACK);
     }
     for (unsigned col = 0; col < 4; ++col) {
         const char *label; char value[12];
         k_value(col, &label, value);
-        knob(col, label, value, colors[col]);
+        knob(col, label, value, K_LED);
     }
-    text(6, 231, notice ? notice : "PRESETS PAGE  K7 VOICE", 1, notice ? AMBER : DIM, BACK);
+    text(6, 231, notice ? notice : "PRESETS PAGE  K7 VOICE", 1, notice ? AMBER : K_LINE, BACK);
 }
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
