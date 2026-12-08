@@ -75,7 +75,7 @@ static void edit(int col, int d)
     unsigned p = PAGES[page].p[col];
     if (p == 253) {   /* eigene Klänge: Platz, Laden, Speichern */
         char n[6];
-        if (!col) { user += d; if (user < 0) user = 0; if (user > 4) user = 4; return; }
+        if (!col) { user += d; if (user < 0) user = 0; if (user > 5) user = 5; return; }
         user_name(n);
         if (col == 1) {
             struct kaskade_patch k;
@@ -114,7 +114,7 @@ static void set_target(int t)
 
 static const char *const HELP[] = {"KEYS / MIDI / DAW", "play (up to 6 voices)", "LEFT / RIGHT, DATA", "page",
     "ENCODER 1-4", "the four values", "ENCODER A", "voice: ALL or V1-V6 (Multi)", "ENCODER B", "next / previous preset",
-    "K1 K2 K3 K4 K5 K6", "program, osc, filter, env, lfo, fx", "PAGE USER SOUNDS", "5 own sounds: slot, load, save", "HOME", "this overview"};
+    "K1 K2 K3 K4 K5 K6", "program, osc, filter, env, lfo, fx", "PAGE USER SOUNDS", "6 own sounds: slot, load, save", "HOME", "this overview"};
 
 void vibe_on_event(const vibe_event *e)
 {

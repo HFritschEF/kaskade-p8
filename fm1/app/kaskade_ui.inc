@@ -179,6 +179,21 @@ static __attribute__((noinline)) void kaskade_draw(void)
             k_ctext(cx, 134, label, p >= 64 ? AMBER : K_CREAM);
             k_ctext(cx, 146, shown, K_LED);
         }
+        /* Kurvenfenster: Hüllkurve bzw. Filterverlauf, wie auf einem kleinen Oszilloskop */
+        unsigned p0 = k_pages[k_page].p[0];
+        if (p0 == KL_FA || p0 == KL_AA || p0 == KL_CUT) {
+            const uint8_t *v = kp->l[k_layer()] + p0;
+            frame(14, 156, 212, 24, K_LEDOFF);
+            if (p0 == KL_CUT) {
+                int xc = 24 + v[0] * 180 / 127, top = 168 - v[1] / 9, end = xc + 6 + (3 - v[3]) * 8;
+                line(16, 168, xc - 8, 168, K_LED); line(xc - 8, 168, xc, top, K_LED);
+                line(xc, top, end > 224 ? 224 : end, end > 224 ? 172 : 178, K_LED);
+            } else {
+                int x1 = 16 + v[0] * 50 / 127, x2 = x1 + v[1] * 50 / 127, sy = 178 - v[2] * 20 / 100, x3 = x2 + 40;
+                line(16, 178, x1, 158, K_LED); line(x1, 158, x2, sy, K_LED);
+                line(x2, sy, x3, sy, K_LED); line(x3, sy, x3 + v[3] * 50 / 127, 178, K_LED);
+            }
+        } else
         text(8, 182, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = GLOBAL", 1, K_LINE, BACK);
     } else {
         text(14, 96, "SLOT", 1, K_LINE, BACK);
