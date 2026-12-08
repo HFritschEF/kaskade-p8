@@ -28,6 +28,10 @@ static const struct { const char *title; uint8_t p[4]; } PAGES[] = {
     {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_SPREAD), KP_G(KG_VOLUME)}},
     {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}}};
 enum { NPAGES = sizeof PAGES / sizeof PAGES[0] };
+/* Soft keys F1–F6 (auch per Klick in die unterste Zeile): direkte Seiten */
+static const int FPAGE[6] = {0, 1, 2, 5, 8, 13};
+static const char *const FNAME[6] = {"PROGRAM", "USER", "OSC", "FILTER", "ENV", "FX"};
+
 
 static int page, target = -1, cat, sel, help, dirty, user;
 static const char *notice;
@@ -57,6 +61,7 @@ void vibe_on_init(float sample_rate)
     struct kaskade_patch p;
     if (vibe_store_read("patch", &p, sizeof p) == (int)sizeof p) kaskade_patch_set(&p);
     vibe_notes(VIBE_NOTES);
+    for (int i = 0; i < 6; i++) vibe_label(VB_F1 + i, FNAME[i]);
     sync_browser();
 }
 
@@ -70,20 +75,26 @@ static void value_text(unsigned p, char *out, const char **label, float *frac)
     else vg_itoa((int)v, out);
 }
 static void user_name(char *n) { n[0] = 'u'; n[1] = 's'; n[2] = 'e'; n[3] = 'r'; n[4] = (char)('1' + user); n[5] = 0; }
+static void user_action(int load)
+{
+    char n[6];
+    user_name(n);
+    if (load) {
+        struct kaskade_patch k;
+        if (vibe_store_read(n, &k, sizeof k) == (int)sizeof k) { kaskade_patch_set(&k); target = -1; touch(); notice = "LOADED"; }
+        else notice = "EMPTY SLOT";
+    } else notice = vibe_store_write(n, kaskade_patch_get(), sizeof(struct kaskade_patch)) ? "SAVE FAILED" : "SAVED";
+    notice_at = vibe_frames();
+}
 static void edit(int col, int d)
 {
     unsigned p = PAGES[page].p[col];
     if (p == 253) {   /* eigene Klänge: Platz, Laden, Speichern */
         char n[6];
         if (!col) { user += d; if (user < 0) user = 0; if (user > 5) user = 5; return; }
-        user_name(n);
-        if (col == 1) {
-            struct kaskade_patch k;
-            if (vibe_store_read(n, &k, sizeof k) == (int)sizeof k) { kaskade_patch_set(&k); target = -1; touch(); notice = "LOADED"; }
-            else notice = "EMPTY SLOT";
-        } else if (col == 2 && d > 0) notice = vibe_store_write(n, kaskade_patch_get(), sizeof(struct kaskade_patch)) ? "SAVE FAILED" : "SAVED";
-        else return;
-        notice_at = vibe_frames();
+        (void)n;
+        if (col == 1) user_action(1);
+        else if (col == 2 && d > 0) user_action(0);
         return;
     }
     if (p == 255) {
@@ -111,8 +122,48 @@ static void set_target(int t)
     if (t >= 0 && kp->g[KG_MODE] != KASKADE_MULTI) kaskade_global_edit(KG_MODE, KASKADE_MULTI - kp->g[KG_MODE]);
     target = t; sync_browser(); touch();
 }
+static void set_mode(int m)
+{
+    const struct kaskade_patch *kp = kaskade_patch_get();
+    kaskade_global_edit(KG_MODE, m - (int)kp->g[KG_MODE]);
+    if (m != KASKADE_MULTI) target = -1;
+    touch();
+}
+static void set_voices(int n)
+{
+    kaskade_global_edit(KG_MVOICES, n - 4 - (int)kaskade_patch_get()->g[KG_MVOICES]);
+    if (target >= n) target = -1;
+    touch();
+}
+static void user_action(int load);
+/* Geometrie der klickbaren Felder – Zeichnen und Klicken benutzen dieselben Zahlen */
+enum { MODE_Y = 234, MODE_H = 28, VOICE_Y = 82, LIST_Y = 124, LIST_H = 18, PROG_ROWS = 5, USER_Y = 124 };
+static int mode_x(int i) { return 22 + i * 88; }
+static int vcount_x(int i) { return 380 + i * 28; }
+static void tap(int x, int y)
+{
+    if (y >= VOICE_Y - 6 && y < VOICE_Y + 22 && x >= 18 && x < 18 + 7 * 62) { set_target((x - 18) / 62 - 1); return; }
+    if (page == 0) {
+        if (y >= MODE_Y && y < MODE_Y + MODE_H) {
+            for (int i = 0; i < 4; i++) if (x >= mode_x(i) && x < mode_x(i) + 82) { set_mode(i); return; }
+            for (int i = 0; i < 3; i++) if (x >= vcount_x(i) && x < vcount_x(i) + 24) { set_voices(4 + i); return; }
+        }
+        if (y >= LIST_Y - 2 && y < LIST_Y - 2 + PROG_ROWS * LIST_H) {
+            int row = (y - LIST_Y + 2) / LIST_H;
+            if (x < 150) { int c = row + (x >= 84 ? PROG_ROWS : 0); if (c < (int)kaskade_category_count()) { cat = c; sel = 0; } }
+            else {
+                int n = (int)kaskade_category_size((unsigned)cat), first = sel < 2 ? 0 : sel - 2;
+                if (n > PROG_ROWS && first > n - PROG_ROWS) first = n - PROG_ROWS;
+                if (first + row < n) { sel = first + row; kaskade_preset_load(kaskade_category_first((unsigned)cat) + (unsigned)sel, target); touch(); }
+            }
+        }
+    } else if (page == 1) {
+        if (y >= USER_Y - 2 && y < USER_Y - 2 + 6 * LIST_H && x < 240) user = (y - USER_Y + 2) / LIST_H;
+        else if (y >= 150 && y < 200 && x >= 260 && x < 450) user_action(x < 355);
+    }
+}
 
-static const char *const HELP[] = {"KEYS / MIDI / DAW", "play (up to 6 voices)", "LEFT / RIGHT, DATA", "page",
+static const char *const HELP[] = {"KEYS / MIDI / DAW", "play (up to 6 voices)", "F1-F6 (BOTTOM ROW)", "program, user, osc, filter, env, fx", "LEFT / RIGHT, DATA", "all 14 pages", "CLICK", "mode, voices, lists, LEDs, load / save",
     "ENCODER 1-4", "the four values", "ENCODER A", "voice: ALL or V1-V6 (Multi)", "ENCODER B", "next / previous preset",
     "K1 K2 K3 K4 K5 K6", "program, osc, filter, env, lfo, fx", "PAGE USER SOUNDS", "6 own sounds: slot, load, save", "HOME", "this overview"};
 
@@ -132,6 +183,7 @@ void vibe_on_event(const vibe_event *e)
         if (e->id == VB_LEFT && page > 0) page--;
         if (e->id == VB_RIGHT && page < NPAGES - 1) page++;
         if (e->id >= VB_K1 && e->id <= VB_K6) { static const int jump[6] = {0, 2, 5, 7, 9, 13}; page = jump[e->id - VB_K1]; }
+        if (e->id >= VB_F1 && e->id <= VB_F6) page = FPAGE[e->id - VB_F1];
         if (page == 0) sync_browser();
         break;
     case VIBE_EV_ENCODER: {
@@ -145,6 +197,9 @@ void vibe_on_event(const vibe_event *e)
         else if (e->id == VE_DATA) { page += d; if (page < 0) page = 0; if (page >= NPAGES) page = NPAGES - 1; if (!page) sync_browser(); }
         break; }
     case VIBE_EV_SAVE: save_now(); break;
+    case VIBE_EV_TOUCH:
+        if (e->id == VIBE_TOUCH_DOWN && !help) tap(VIBE_TOUCH_X(e), VIBE_TOUCH_Y(e));
+        break;
     default: break;
     }
 }
@@ -234,12 +289,11 @@ void vibe_on_draw(uint16_t *fb)
     vg_rect(376, 6, 84, 52, 0x160302);
     seg7(388, 9, 2, pn / 10); seg7(418, 9, 2, pn);
     vg_text(pi < kaskade_preset_count() ? kaskade_preset_name(pi) : "INIT", 22, 40, VG_SMALL, C_LINE, VG_LEFT);
-    vg_text(vg_itoa(page + 1, s), 330, 40, VG_SMALL, C_LINE, VG_RIGHT);
     section(60, PAGES[page].title);
     /* Stimmen-LEDs */
     static const char *const vn[7] = {"ALL", "1", "2", "3", "4", "5", "6"};
     for (int i = 0; i < 7; i++) {
-        int x = 24 + i * 62, y = 88, sl = i - 1 == target || (!i && target < 0);
+        int x = 24 + i * 62, y = VOICE_Y, sl = i - 1 == target || (!i && target < 0);
         int avail = !i || ((unsigned)i <= nv && (multi || i == 1));
         if (sl) vg_frame(x - 6, y - 5, 56, 26, 2, C_CREAM);
         if (i) vg_round(x, y + 3, 14, 10, 2, ((mask >> (i - 1)) & 1U) ? C_LED : C_LEDOFF);
@@ -248,25 +302,52 @@ void vibe_on_draw(uint16_t *fb)
     if (multi) vg_text("MULTI", 250, 40, VG_SMALL, C_AMBER, VG_LEFT);
     unsigned p0 = PAGES[page].p[0];
     if (page == 0) {
+        /* Kategorien in zwei Spalten, Presets rechts */
         for (int c = 0; c < (int)kaskade_category_count(); c++) {
-            int y = 124 + c * 18;
-            if (c == cat) vg_rect(18, y - 2, 128, 17, C_SEL);
-            vg_text(kaskade_category_name((unsigned)c), 24, y, VG_SMALL, c == cat ? C_CREAM : C_LINE, VG_LEFT);
+            int x = 18 + (c / PROG_ROWS) * 66, y = LIST_Y + (c % PROG_ROWS) * LIST_H;
+            if (c == cat) vg_rect(x, y - 2, 62, 17, C_SEL);
+            vg_text(kaskade_category_name((unsigned)c), x + 4, y, VG_SMALL, c == cat ? C_CREAM : C_LINE, VG_LEFT);
         }
-        int n = (int)kaskade_category_size((unsigned)cat), first = sel < 4 ? 0 : sel - 4;
-        if (n > 8 && first > n - 8) first = n - 8;
-        for (int r = 0; r < 8 && first + r < n; r++) {
-            int i = first + r, y = 124 + r * 18;
+        int n = (int)kaskade_category_size((unsigned)cat), first = sel < 2 ? 0 : sel - 2;
+        if (n > PROG_ROWS && first > n - PROG_ROWS) first = n - PROG_ROWS;
+        for (int r = 0; r < PROG_ROWS && first + r < n; r++) {
+            int i = first + r, y = LIST_Y + r * LIST_H;
             if (i == sel) vg_rect(156, y - 2, 304, 17, C_SEL);
             vg_text(vg_itoa(i + 1, s), 182, y, VG_SMALL, C_LED, VG_RIGHT);
             vg_text(kaskade_preset_name(kaskade_category_first((unsigned)cat) + (unsigned)i), 194, y, VG_SMALL, i == sel ? C_CREAM : C_LINE, VG_LEFT);
         }
+        /* Stimmenverteilung als Tasten wie auf der Frontplatte */
+        static const char *const mn[4] = {"POLY", "MONO", "UNISON", "MULTI"};
+        vg_text("VOICE MODE", 22, MODE_Y - 15, VG_SMALL, C_LINE, VG_LEFT);
+        vg_text("VOICES", vcount_x(0), MODE_Y - 15, VG_SMALL, C_LINE, VG_LEFT);
+        for (int i = 0; i < 4; i++) {
+            int x = mode_x(i), on = (int)kp->g[KG_MODE] == i;
+            vg_frame(x, MODE_Y, 82, MODE_H, 2, on ? C_CREAM : 0x3a3833);
+            vg_round(x + 8, MODE_Y + 10, 12, 8, 2, on ? C_LED : C_LEDOFF);
+            vg_text(mn[i], x + 26, MODE_Y + 7, VG_SMALL, on ? C_CREAM : C_LINE, VG_LEFT);
+        }
+        for (int i = 0; i < 3; i++) {
+            int x = vcount_x(i), on = (int)kp->g[KG_MVOICES] == i;
+            vg_frame(x, MODE_Y, 24, MODE_H, 2, on ? C_CREAM : 0x3a3833);
+            vg_text(vg_itoa(4 + i, s), x + 12, MODE_Y + 7, VG_SMALL, on ? C_LED : C_LINE, VG_CENTER);
+        }
     } else if (p0 == 253) {
-        vg_text("SLOT", 40, 150, VG_MED, C_LINE, VG_LEFT);
-        seg7(110, 130, 3, (unsigned)user + 1);
-        vg_text("OF 6 OWN SOUNDS", 160, 150, VG_MED, C_CREAM, VG_LEFT);
-        vg_text("ENCODER 2: TURN = LOAD", 40, 200, VG_MED, C_CREAM, VG_LEFT);
-        vg_text("ENCODER 3: RIGHT = SAVE", 40, 226, VG_MED, C_CREAM, VG_LEFT);
+        for (int i = 0; i < 6; i++) {
+            int y = USER_Y + i * LIST_H;
+            if (i == user) vg_rect(18, y - 2, 216, 17, C_SEL);
+            vg_text("USER", 28, y, VG_SMALL, i == user ? C_CREAM : C_LINE, VG_LEFT);
+            vg_text(vg_itoa(i + 1, s), 70, y, VG_SMALL, C_LED, VG_LEFT);
+        }
+        seg7(266, 100, 2, (unsigned)user + 1);
+        vg_text("SLOT", 300, 116, VG_MED, C_LINE, VG_LEFT);
+        static const char *const ub[2] = {"LOAD", "SAVE"};
+        for (int i = 0; i < 2; i++) {
+            vg_frame(260 + i * 95, 150, 90, 50, 2, C_CREAM);
+            vg_round(272 + i * 95, 170, 12, 8, 2, C_LEDOFF);
+            vg_text(ub[i], 292 + i * 95, 166, VG_MED, C_CREAM, VG_LEFT);
+        }
+        vg_text("CLICK A SLOT, THEN LOAD OR SAVE", 22, 236, VG_SMALL, C_LINE, VG_LEFT);
+        vg_text("OR: ENCODER 1 SLOT, 2 LOAD, 3 TURN RIGHT = SAVE", 22, 254, VG_SMALL, C_LINE, VG_LEFT);
     }
     /* Vier Werte: auf Parameterseiten als Prophet-Drehknöpfe */
     vibe_link_page(PAGES[page].title);
@@ -285,8 +366,7 @@ void vibe_on_draw(uint16_t *fb)
         uint32_t lc = p >= 64 && p < 253 ? C_AMBER : C_CREAM;
         if (page == 0) {
             int x = 22 + c * 112;
-            vg_text(label, x, 274, VG_SMALL, lc, VG_LEFT);
-            vg_text(v, x, 290, VG_SMALL, C_LED, VG_LEFT);
+            if (c < 2) { int w = vg_text(label, x, 268, VG_SMALL, lc, VG_LEFT); vg_text(v, x + w + 6, 268, VG_SMALL, C_LED, VG_LEFT); }
         } else if (p != 253) {
             float cx = 70 + c * 113;
             knob_draw(cx, 152, fr);
@@ -298,6 +378,12 @@ void vibe_on_draw(uint16_t *fb)
     }
     if (page && (p0 == KL_FA || p0 == KL_AA || p0 == KL_CUT)) scope(kp, p0);
     else if (page && p0 != 253) vg_text(multi && target < 0 ? "ALL: EDITS EVERY VOICE    AMBER = WHOLE INSTRUMENT" : "AMBER = WHOLE INSTRUMENT", 22, 250, VG_SMALL, C_LINE, VG_LEFT);
-    if (notice && vibe_frames() - notice_at < 72000) vg_text(notice, 458, 300, VG_SMALL, C_AMBER, VG_RIGHT);
-    if (page) vg_text("<  >  PAGE     A  VOICE     B  PRESET     HOME  HELP", 22, 300, VG_SMALL, C_LINE, VG_LEFT);
+    if (notice && vibe_frames() - notice_at < 72000) vg_text(notice, 360, 40, VG_SMALL, C_AMBER, VG_RIGHT);
+    /* Soft keys F1–F6 in der untersten Zeile */
+    for (int i = 0; i < 6; i++) {
+        int x = 12 + i * 76, on = page == FPAGE[i] || (i == 4 && (page == 7 || page == 8)) || (i == 2 && (page == 3 || page == 4));
+        vg_frame(x, 288, 70, 26, 2, on ? C_CREAM : 0x3a3833);
+        vg_text(FNAME[i], x + 35, 294, VG_SMALL, on ? C_CREAM : C_LINE, VG_CENTER);
+        if (on) vg_rect(x + 2, 310, 66, 2, C_LED);
+    }
 }
