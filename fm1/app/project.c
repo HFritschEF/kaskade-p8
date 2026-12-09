@@ -34,6 +34,7 @@ _Static_assert(sizeof record <= FM1_FLASH_SECTOR_BYTES, "one record per sector")
 static struct settings settings;
 static char project_name[12] = {'U', 'N', 'T', 'I', 'T', 'L', 'E', 'D', ' ', ' ', ' ', ' '};
 static unsigned restore_pending, role_pending, settings_dirty;
+volatile unsigned groove_kaskade_boot;   /* Start fertig: Bildschirm öffnet Kaskade */
 static uint32_t settings_changed;
 static uint32_t project_revision;
 static int settings_result;
@@ -827,6 +828,7 @@ void groove_project_poll(void)
     }
     if (restore_pending && groove_project_load_slot(settings.slot) != FM1_FLASH_BUSY) {
         restore_pending = 0;
+        groove_kaskade_boot = 1;
         groove_project_clean();
     }
     if (!restore_pending && session_pending) {

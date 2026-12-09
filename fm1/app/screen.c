@@ -2640,7 +2640,13 @@ void groove_screen_control(void)
         fm1_audio_stats_read(&dma);
         unsigned adapted = audio.adapted;
         if (health.underruns != health_underruns || dma.overruns != health_dma) {
-            notice = "AUDIO OVERLOAD - REDUCE VOICES"; notice_until = now + 2500U;
+            if (kaskade_track() < GROOVE_TRACKS) {
+                /* Kaskade gibt automatisch Stimmen ab, bis der Prozessor nachkommt */
+                static char kn[] = "OVERLOAD: KASKADE 0 VOICES";
+                kn[18] = (char)('0' + kaskade_overload());
+                notice = kn;
+            } else notice = "AUDIO OVERLOAD - REDUCE VOICES";
+            notice_until = now + 2500U;
         } else if (health.midi_dropped != health_dropped) {
             notice = "MIDI FULL - NOTES RESET"; notice_until = now + 2500U;
         } else if (groove_midi_dropped() != health_output) {
@@ -2657,6 +2663,13 @@ void groove_screen_control(void)
                              encoder_active(controls.encoders);
     /* The logo never blocks control/audio or consumes the first gesture.
      * Ignore the initial MASTER ADC pickup when deciding whether to skip. */
+    /* Nach dem Start: Kaskade liegt auf Spur 1 (falls das Projekt keine Kaskade-Spur hat)
+     * und ihre Seite ist offen – einschalten und spielen. */
+    if (!boot_active && groove_kaskade_boot) {
+        groove_kaskade_boot = 0;
+        if (kaskade_track() >= GROOVE_TRACKS) (void)kaskade_assign(0, 1);
+        if (kaskade_track() < GROOVE_TRACKS) { select_track((int)kaskade_track() - (int)track); page = KASKADE; k_page = 0; k_sync_browser(); }
+    }
     if (boot_active && (now - boot_started >= 1200U || controls.buttons || controls.keys ||
         encoder_active(controls.encoders) || (master_changed && now - boot_started >= 150U))) {
         boot_active = 0;

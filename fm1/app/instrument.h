@@ -217,6 +217,7 @@ void groove_project_init(void);
 uint32_t groove_crc32(uint32_t crc, const void *data, unsigned bytes);
 void groove_project_poll(void);
 unsigned groove_project_slot(void);
+extern volatile unsigned groove_kaskade_boot;
 uint32_t groove_project_revision(void);
 int groove_project_save_slot(unsigned slot);
 int groove_project_load_slot(unsigned slot);

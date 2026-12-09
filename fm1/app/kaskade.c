@@ -46,7 +46,7 @@ static float k_sr = 44100.0f;   /* Abtastrate des Hosts */
 #else
 #define IS_POLY(m) ((m) == KASKADE_POLY)
 #endif
-#define CTRL 8              /* Steuerrate: alle 8 Samples */
+#define CTRL 16             /* Steuerrate: alle 16 Samples (Rechenzeit auf dem FM-1) */
 #define PI_F 3.14159265f
 
 /* ======================================================================
@@ -199,6 +199,8 @@ static KC void derive_global(void)
 /* ======================================================================
  * Audio: Hilfsfunktionen
  * ====================================================================== */
+/* Kubische Sättigung ohne Division für den Ladder: |x| <= 1,5, Steigung 1 bei 0 */
+KAI float Tc(float x) { return x < -1.5f ? -1.0f : x > 1.5f ? 1.0f : x - 0.148148f * x * x * x; }
 KAI float T(float x) { return x < -3.0f ? -1.0f : x > 3.0f ? 1.0f : x * (27.0f + x * x) / (27.0f + 9.0f * x * x); }
 /* 2^x, Fehler < 0.01 % auf [-30, 30] */
 KAI float e2(float x)
@@ -270,7 +272,7 @@ static uint32_t k_age, rng;
 #if KASKADE_HAS_MULTI
 static unsigned rr;
 #endif
-static unsigned sus, last_note;
+static unsigned sus, last_note, k_cap = KASKADE_VOICES;
 static float bend_v, mw;
 static volatile unsigned active_mask;
 /* Bus-Effekte */
@@ -293,6 +295,7 @@ static KA KS void mono(unsigned n, float vel, int trig)
 {
     if (GD.mode == KASKADE_MONO) { V[0].layer = 0; start(&V[0], n, vel, 0, trig); return; }
     unsigned N = (unsigned)GD.mvoices;
+    if (N > k_cap) N = k_cap;
     for (unsigned i = 0; i < N; ++i) {
         V[i].layer = 0;
         start(&V[i], n, vel, ((float)i / (float)(N - 1) - 0.5f) * 2.0f * GD.udet, trig);
@@ -309,7 +312,7 @@ static KA KS void note_on(unsigned n, float vel)
     int md = GD.mode;
     if (IS_POLY(md)) {
         unsigned N = (unsigned)GD.mvoices;
-        if (N > KASKADE_VOICES) N = KASKADE_VOICES;
+        if (N > k_cap) N = k_cap;   /* Überlast: weniger Stimmen */
         struct voice *v = 0;
         for (unsigned i = 0; i < N; ++i) if (V[i].gate && V[i].note == n) { v = &V[i]; break; }
 #if KASKADE_HAS_MULTI
@@ -391,6 +394,11 @@ static KA KS void handle(uint32_t e)
     unsigned st = e & 0xf0U, a = (e >> 8) & 127U, b = (e >> 16) & 127U, cmd = e >> 24;
     if (cmd == 1) { all_off(1); return; }               /* Panik */
     if (cmd == 2) { all_off(0); sus = 0; return; }      /* Programmwechsel */
+    if (cmd == 3) {                                      /* Stimmen-Obergrenze */
+        k_cap = e & 7U;
+        for (unsigned i = k_cap; i < KASKADE_VOICES; ++i) V[i].act = V[i].gate = 0;
+        return;
+    }
     switch (st) {
     case 0x90: kaskade_note(a, b); break;
     case 0x80: kaskade_note(a, 0); break;
@@ -430,7 +438,7 @@ static KA float lfo(struct lfo *L, float inc, int w)
 }
 
 /* Steuerrate: Tonhöhen, Filterkoeffizienten, Mischung */
-static KA KS void voice_control(struct voice *v)
+static KA void voice_control(struct voice *v)
 {
     const struct layer_dsp *L = &LD[v->layer];
     unsigned l = v->layer;
@@ -501,9 +509,9 @@ static KA void render_voice(struct voice *v, float gv)
         const float G = v->G;
         float S = v->c0g * v->s0 + v->c1g * v->s1 + v->c2g * v->s2 + v->c3g * v->s3;
         float y4 = (v->G4 * x + S) * v->inv;
-        float u = T(x - v->k * y4);
+        float u = Tc(x - v->k * y4);
         float vv = (u - v->s0) * G, y1 = vv + v->s0; v->s0 = y1 + vv;
-        vv = (T(y1) - v->s1) * G; float y2 = vv + v->s1; v->s1 = y2 + vv;
+        vv = (Tc(y1) - v->s1) * G; float y2 = vv + v->s1; v->s1 = y2 + vv;
         vv = (y2 - v->s2) * G; float y3 = vv + v->s2; v->s2 = y3 + vv;
         vv = (y3 - v->s3) * G; y4 = vv + v->s3; v->s3 = y4 + vv;
         float y = (slope == 4 ? y4 : slope == 3 ? y3 : slope == 2 ? y2 : y1) * post;
@@ -513,7 +521,7 @@ static KA void render_voice(struct voice *v, float gv)
     }
 }
 
-KA KS void kaskade_render_add(int32_t *output)
+KA void kaskade_render_add(int32_t *output)
 {
     /* Ereignisse übernehmen */
     for (unsigned lane = 0; lane < 2; ++lane) {
@@ -594,6 +602,13 @@ KA KS void kaskade_render_add(int32_t *output)
     }
 }
 unsigned kaskade_active_mask(void) { return active_mask; }
+/* Bei Überlast des Audio-Interrupts: eine Stimme weniger (mindestens 2); gibt die neue Zahl zurück */
+KC unsigned kaskade_overload(void)
+{
+    static unsigned cap = KASKADE_VOICES;
+    if (cap > 2) { --cap; lane_post(3U << 24 | cap); }
+    return cap;
+}
 
 /* ======================================================================
  * Steuerung
@@ -784,7 +799,9 @@ static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 /* Plätze: 0–15 Projekte, 16–21 eigene Klänge, ab 24 überschriebene Werk-Presets
  * (Sektoren ab GROOVE_LIBRARY_OFFSET – ohne DX7 frei). */
 enum { KS_FACTORY0 = 3 * KS_PER_SECTOR, KS_SLOTS = KS_FACTORY0 + KP_COUNT };
+#ifndef KASKADE_NORMALIZE   /* der Pegel-Abgleich misst alle 130 Presets mit der FM-1-Engine */
 _Static_assert(!KASKADE_KEEP_DX7 && KS_SLOTS <= 7 * KS_PER_SECTOR, "kaskade factory copies");
+#endif
 /* p = 0: Platz löschen */
 static KC int ks_write(unsigned slot, const struct kaskade_patch *p)
 {
@@ -835,6 +852,9 @@ KC int kaskade_load(unsigned slot)
 }
 static KC void kp_override(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT])
 {
+#ifdef KASKADE_NORMALIZE
+    (void)i; (void)g; (void)l; return;
+#endif
     struct ks_record rec;
     if (ks_read(KS_FACTORY0 + i, &rec)) return;
     memcpy(g, rec.patch.g, KG_COUNT); memcpy(l, rec.patch.l[0], KL_COUNT);

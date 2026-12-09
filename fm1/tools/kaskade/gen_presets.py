@@ -87,8 +87,8 @@ for cname, plist in L.LIBRARY:
 src = open(os.path.join(here, '..', '..', 'app', 'kaskade.c')).read()
 def defs(table):
     body = src[src.index(table):]; body = body[body.index('{') + 1: body.index('};')]
-    return [int(m.group(2)) for m in re.finditer(r'\{"([^"]*)", (\d+), (\d+)', body)] and \
-           [int(m.group(3)) for m in re.finditer(r'\{"([^"]*)", (\d+), (\d+)', body)]
+    # {"NAME", max, default, …} – max darf ein Ausdruck sein (z. B. KASKADE_HAS_MULTI ? 3 : 2)
+    return [int(m.group(1)) for m in re.finditer(r'\{"[^"]*", [^,]+, (\d+)', body)]
 LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
 assert len(LDEF) == 39 and len(GDEF) == 11, (len(LDEF), len(GDEF))
 blob, offs = [], []
