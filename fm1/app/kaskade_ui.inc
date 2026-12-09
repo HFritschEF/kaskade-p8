@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
 /* Kaskade-Seiten im Bildschirm (wird von screen.c eingebunden).
- * K1–K4 ändern die vier Werte der Seite, PRESETS (Drehgeber 1) blättert die
- * Seiten, der Drehgeber rechts wählt die Stimme: ALL oder V1–V6. */
+ * K1–K4 ändern die vier Werte der Seite, ALGORITHM blättert die Seiten,
+ * PRESETS wählt die Stimme: ALL oder V1–V6. EDIT/ENV/LFO springen auf Seiten. */
 #include "kaskade.h"
 
 #define KP_G(x) (64 + (x))
@@ -209,7 +209,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
         k_value(col, &label, value);
         knob(col, label, value, K_LED);
     }
-    text(6, 231, notice ? notice : "PRESETS PAGE  K7 VOICE", 1, notice ? AMBER : K_LINE, BACK);
+    text(6, 231, notice ? notice : "ALGORITHM PAGE  PRESETS VOICE", 1, notice ? AMBER : K_LINE, BACK);
 }
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)

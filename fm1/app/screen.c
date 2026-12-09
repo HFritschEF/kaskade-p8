@@ -2020,7 +2020,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                 tone_pages[track][tone_slot()] = groove_source_type(track) == GROOVE_303 ? 1 : 0;
             }
         } else if (is_kaskade(track) && (pressed & (BUTTON(EDIT) | BUTTON(ENV) | BUTTON(LFO)))) {
-            static const uint8_t jump[3] = {0, 6, 8};
+            static const uint8_t jump[3] = {0, 6 + (KASKADE_USER_SLOTS > 0), 8 + (KASKADE_USER_SLOTS > 0)};   /* FILTER ENV, LFO */
             unsigned which = (pressed & BUTTON(EDIT)) ? 0 : (pressed & BUTTON(ENV)) ? 1 : 2;
             if (page == KASKADE && (!which || k_page == jump[which])) page = music_page;
             else { page = KASKADE; if (which) k_page = jump[which]; else if (!k_page) k_sync_browser(); }
