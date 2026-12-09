@@ -61,6 +61,7 @@ static const char *const n_mode[] = {"POLY", "MONO", "UNISON", "MULTI"};
 static const char *const n_mv[] = {"4", "5", "6"};
 static const char *const n_fx[] = {"OFF", "CHORUS", "ENSEMBLE", "FLANGER"};
 static const char *const n_bend[] = {"2", "7", "12"};
+static const char *const n_div[] = {"1/16", "1/8T", "1/8", "1/8D", "1/4"};
 
 static const fm1_param_t layer_params[KL_COUNT] = {
     {"OSC1 OCT", 3, 1, n_oct}, {"OSC1 WAV", 60, 20, 0}, {"OSC2 OCT", 3, 1, n_oct},
@@ -76,7 +77,8 @@ static const fm1_param_t layer_params[KL_COUNT] = {
 static const fm1_param_t global_params[KG_COUNT] = {
     {"MODE", KASKADE_HAS_MULTI ? 3 : 2, 0, n_mode}, {"VOICES", 2, 2, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
     {"SPREAD", 100, 50, 0}, {"MOD FX", 3, 0, n_fx}, {"FX MIX", 100, 40, 0}, {"FX RATE", 127, 60, 0},
-    {"FX DEPTH", 100, 50, 0}, {"VOLUME", 127, 89, 0}, {"BEND", 2, 0, n_bend}};
+    {"FX DEPTH", 100, 50, 0}, {"VOLUME", 127, 89, 0}, {"BEND", 2, 0, n_bend},
+    {"DLY MIX", 100, 0, 0}, {"DLY TIME", 4, 2, n_div}, {"FEEDBACK", 100, 40, 0}};
 
 const fm1_param_t *kaskade_layer_param(unsigned p) { return p < KL_COUNT ? &layer_params[p] : 0; }
 const fm1_param_t *kaskade_global_param(unsigned p) { return p < KG_COUNT ? &global_params[p] : 0; }
@@ -137,7 +139,7 @@ struct layer_dsp {
 };
 struct global_dsp {
     int mode, mvoices, fx;
-    float udet, dist, fxmix, fxinc, fxdepth, volume, bend;
+    float udet, dist, fxmix, fxinc, fxdepth, volume, bend, dmix, dfb, dmul;
     float pl[KASKADE_VOICES], pr[KASKADE_VOICES];
 };
 static struct layer_dsp LD[KASKADE_LAYERS];
@@ -187,6 +189,8 @@ static KC void derive_global(void)
     GD.fxmix = (float)g[KG_FXMIX] / 100.0f; GD.fxinc = v_fxrate(g[KG_FXRATE]) / KSR * (float)FM1_BLOCK_FRAMES;
     GD.fxdepth = (float)g[KG_FXDEPTH] / 100.0f;
     float vol = (float)g[KG_VOLUME] / 127.0f; GD.volume = vol * vol * 1.8f;
+    static const float div[5] = {0.25f, 0.33333f, 0.5f, 0.75f, 1.0f};
+    GD.dmix = (float)g[KG_DLYMIX] / 100.0f; GD.dfb = (float)g[KG_DLYFB] / 110.0f; GD.dmul = div[g[KG_DLYDIV] > 4 ? 4 : g[KG_DLYDIV]];
     static const float bends[3] = {2.0f, 7.0f, 12.0f}; GD.bend = bends[g[KG_BEND] > 2 ? 2 : g[KG_BEND]];
     float sp = (float)g[KG_SPREAD] / 100.0f;
     static const float pos[KASKADE_VOICES] = {-1.0f, 1.0f, -0.6f, 0.6f, -0.2f, 0.2f};
@@ -280,6 +284,12 @@ enum { FXN = 2048 };
 static float fxl[FXN], fxr[FXN];
 static unsigned fxw;
 static float fxph, dcx[2], dcy[2];
+/* Delay: eine Leitung mit halber Abtastrate in 16 Bit (32 KB, bis 0,74 s), dunkles Feedback */
+enum { DN = 16384 };
+static int16_t dline[DN];
+static unsigned dw, dph;
+static float dcur = 4000.0f, dacc, dlp, dyl, dyr, k_bpm = 120.0f;
+void kaskade_tempo(unsigned bpm) { if (bpm >= 20 && bpm <= 400) k_bpm = (float)bpm; }
 
 KAI float rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
 
@@ -537,7 +547,7 @@ KA void kaskade_render_add(int32_t *output)
     if (!k_track1) return;
     unsigned any = 0;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) any |= V[i].act;
-    if (!any && GD.fx == 0) { active_mask = 0; return; }
+    if (!any && GD.fx == 0 && GD.dmix == 0.0f) { active_mask = 0; return; }
     /* LFOs je benutzter Ebene (Steuerrate über den ganzen Block) */
 #if KASKADE_HAS_MULTI
     unsigned nl = GD.mode == KASKADE_MULTI ? (unsigned)GD.mvoices : 1U;
@@ -585,6 +595,31 @@ KA void kaskade_render_add(int32_t *output)
                 fxl[w] = tl[j] + yl * fbk; fxr[w] = tr[j] + yr * fbk;
                 tl[j] = tl[j] * (1.0f - mix * 0.5f) + yl * mix; tr[j] = tr[j] * (1.0f - mix * 0.5f) + yr * mix;
             }
+        }
+    }
+    /* Delay (tempo-synchron), Stereo durch versetzten zweiten Abgriff */
+    if (GD.dmix > 0.0f) {
+        float t = 60.0f / k_bpm * GD.dmul * KSR * 0.5f;
+        while (t > (float)(DN - 400)) t *= 0.5f;
+        const float fb = GD.dfb, mix = GD.dmix;
+        for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
+            dacc += tl[j] + tr[j];
+            if (++dph >= 2) {
+                dph = 0;
+                dcur += (t - dcur) * 0.002f;
+                float rp = (float)dw - dcur; if (rp < 0) rp += DN;
+                unsigned i0 = (unsigned)rp; float f = rp - (float)i0;
+                float a = dline[i0 & (DN - 1)], b = dline[(i0 + 1) & (DN - 1)];
+                dyl = (a + (b - a) * f) * (1.0f / 16384.0f);
+                unsigned i1 = (i0 + DN - 330U) & (DN - 1);
+                dyr = dline[i1] * (1.0f / 16384.0f);
+                dlp += (dyl - dlp) * 0.45f;
+                float in = dacc * 0.25f + dlp * fb;
+                in = in > 1.9f ? 1.9f : in < -1.9f ? -1.9f : in;
+                dline[dw] = (int16_t)(in * 16384.0f);
+                dw = (dw + 1U) & (DN - 1); dacc = 0;
+            }
+            tl[j] += dyl * mix; tr[j] += dyr * mix;
         }
     }
     /* Lautstärke, DC-Sperre, weiche Begrenzung, Q23 addieren */
@@ -727,9 +762,10 @@ KC void kaskade_preset_load(unsigned i, int layer)
 #if KASKADE_HAS_MULTI
     unsigned multi = c.g[KG_MODE] == KASKADE_MULTI, mv = c.g[KG_MVOICES];
 #endif
-    unsigned vol = c.g[KG_VOLUME];
+    uint8_t keep[4] = {c.g[KG_VOLUME], c.g[KG_DLYMIX], c.g[KG_DLYDIV], c.g[KG_DLYFB]};
     memcpy(c.g, pr.g, KG_COUNT);
-    c.g[KG_VOLUME] = (uint8_t)vol;    /* Lautstärke ist Spurpegel, kein Klang */
+    /* Lautstärke und Delay gehören zum Instrument, nicht zum Klang */
+    c.g[KG_VOLUME] = keep[0]; c.g[KG_DLYMIX] = keep[1]; c.g[KG_DLYDIV] = keep[2]; c.g[KG_DLYFB] = keep[3];
 #if KASKADE_HAS_MULTI
     if (multi) { c.g[KG_MODE] = KASKADE_MULTI; c.g[KG_MVOICES] = (uint8_t)mv; }
 #endif

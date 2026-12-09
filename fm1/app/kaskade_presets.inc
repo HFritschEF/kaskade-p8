@@ -1,7 +1,7 @@
 /* Erzeugt von tools/kaskade/gen_presets.py – nicht von Hand ändern. */
 enum { KP_COUNT = 14, KP_CATEGORIES = 3, KP_BYTES = 596 };
 struct kp_category { const char *name; uint8_t first, size; };
-_Static_assert(KG_COUNT == 11 && KL_COUNT == 39, "Preset-Tabelle passt nicht zu kaskade.h");
+_Static_assert(KG_COUNT == 14 && KL_COUNT == 39, "Preset-Tabelle passt nicht zu kaskade.h");
 static const struct kp_category kp_categories[KP_CATEGORIES] = {
     {"BASS", 0, 3},
     {"PAD", 3, 6},

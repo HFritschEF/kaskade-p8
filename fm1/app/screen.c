@@ -4,6 +4,11 @@
 /* Ausgeblendete Quellen: der Compiler entfernt ihre Seiten (DX7-Editor, Sampler) */
 #define IS_DX7(x) (KASKADE_KEEP_DX7 && (x) == GROOVE_DX7)
 #define IS_SMP(x) (0 && (x) == GROOVE_SAMPLE)
+#if KASKADE_SYNTH && defined(__clang__)
+/* Im Synth-Modus bleiben Groovebox-Seiten ungenutzt; der Compiler entfernt sie. */
+#pragma clang diagnostic ignored "-Wunused-variable"
+#pragma clang diagnostic ignored "-Wunused-const-variable"
+#endif
 #include "fm_patch.h"
 #include "version.h"
 #include "fm1_engine_control.h"
@@ -1355,12 +1360,19 @@ static __attribute__((noinline)) void edit_page_draw(unsigned visible)
     }
 }
 #include "kaskade_ui.inc"
+#include "synth_ui.inc"
 static __attribute__((noinline, cold, minsize)) void boot_draw(void)
 {
     if (cache->title_cache != 0) {
         cache->title_cache = 0;
+#if KASKADE_SYNTH
+        text(36, 48, "KASKADE", 4, 0xf79a, BACK);
+        text(108, 86, "P8", 2, 0xf862, BACK);
+        text(66, 106, "FOR M-VAVE FM1", 1, 0x9490, BACK);
+#else
         text(86, 48, "FM1", 4, TEXT, BACK);
         text(81, 98, "OFFICIAL OPEN", 1, ACCENT, BACK);
+#endif
         text((240 - 12 * (sizeof FM1_RELEASE_VERSION - 1)) / 2, 120,
              FM1_RELEASE_VERSION, 2, TEXT, BACK);
         text(102, 208, "M-VAVE", 1, DIM, BACK);
@@ -1374,6 +1386,10 @@ static __attribute__((noinline, cold, minsize)) void boot_draw(void)
 }
 static void draw_page_body(const struct fm1_ble_status *ble)
 {
+#if KASKADE_SYNTH
+    (void)ble;
+    synth_body();
+#else
     unsigned visible = boot_active ? STARTUP : glo_down && glo_used ? MIX : page;
     if (visible != cache->shown_page) {
         cache->shown_page = visible;
@@ -1596,7 +1612,9 @@ static void draw_page_body(const struct fm1_ble_status *ble)
         paint_fill(6, 231, 228, 7, BACK);
         text(6, 231, hint, 1, DIM, BACK);
     }
+#endif
 }
+
 static void draw_page(const struct fm1_ble_status *ble)
 {
     draw_page_body(ble);
@@ -1629,6 +1647,10 @@ static void draw(const struct fm1_ble_status *ble)
         midi_active[t] = (int32_t)(midi_until[t] - frame_time) > 0;
     }
     frame_ble = *ble;
+#if KASKADE_SYNTH
+    groove_get_view(track, 0, &frame_views[track]);
+    (void)visible;
+#else
     if (visible == BLE) {
         fm1_bluetooth_get_status(&frame_radio);
         frame_radio_flags = groove_settings_radio_flags();
@@ -1664,6 +1686,7 @@ static void draw(const struct fm1_ble_status *ble)
         groove_lfo_copy(track, frame_patch);
     else if ((visible >= FM_EDIT && visible <= FM_LFO) || visible == NAME || visible == FM_QUICK)
         groove_fm_copy(track, frame_patch, &frame_controls);
+#endif
     /* Merge new damage with unfinished bands. Input can replace a pending
      * frame; no stale queue of old encoder positions needs to be displayed. */
     paint_priority = 0;
@@ -1868,6 +1891,10 @@ void groove_screen_tap(uint32_t now)
 static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                           const struct fm1_ble_status *ble)
 {
+#if KASKADE_SYNTH
+    (void)ble;
+    return synth_apply(controls, now);
+#else
     uint32_t pressed = controls->buttons & ~previous_buttons;
     uint32_t old_keys = previous_keys, key_down = controls->keys & ~old_keys;
     unsigned play_handled = 0;
@@ -2607,7 +2634,9 @@ controls_done:
     }
     if (page != TONE_EDIT && groove_pad_count(track)) drum_parts[track] = (uint8_t)drum;
     return 1;
+#endif
 }
+
 
 void groove_screen_control(void)
 {
@@ -2667,7 +2696,7 @@ void groove_screen_control(void)
      * und ihre Seite ist offen – einschalten und spielen. */
     if (!boot_active && groove_kaskade_boot) {
         groove_kaskade_boot = 0;
-        if (kaskade_track() >= GROOVE_TRACKS) (void)kaskade_assign(0, 1);
+        if (kaskade_track() >= GROOVE_TRACKS) { (void)kaskade_assign(0, 1); if (KASKADE_SYNTH) groove_project_clean(); }
         if (kaskade_track() < GROOVE_TRACKS) { select_track((int)kaskade_track() - (int)track); page = KASKADE; k_page = 0; k_sync_browser(); }
     }
     if (boot_active && (now - boot_started >= 1200U || controls.buttons || controls.keys ||
@@ -2697,6 +2726,7 @@ void groove_screen_control(void)
     if (!transport.playing && transport_seen && step_follow && !writing)
         cursor = transport.play_step;
     transport_seen = transport.playing;
+    if (transport.tempo) kaskade_tempo(transport.tempo);   /* Delay folgt dem Tempo */
     unsigned old_page = page;
     unsigned boundary =
         controls.buttons != previous_buttons || controls.encoders[0] || controls.encoders[6];
@@ -2745,7 +2775,33 @@ void groove_screen_mmc(unsigned command)
     groove_edit_record(writing, track, cursor);
     if (transport) (void)post((uint8_t)transport, 0, 0, 1);
 }
-#ifdef FM1_HOST_TEST
+#if defined(FM1_HOST_TEST) && KASKADE_SYNTH
+/* Simulator im Synth-Modus: nur Kaskade- und Arpeggiator-Seite */
+int groove_screen_preset(unsigned slot) { (void)slot; return -1; }
+unsigned groove_screen_preset_position(void) { return 0; }
+int groove_screen_open(unsigned target)
+{
+    boot_active = 0;
+    if (!release_keys()) return -1;
+    page = target == ARP_EDIT ? ARP_EDIT : KASKADE;
+    cache->shown_page = ~0U;
+    return 0;
+}
+unsigned groove_screen_web_context(void) { return page * 64U + k_page; }
+unsigned groove_screen_web_mask(void) { return 0; }
+const void *groove_screen_web_targets(void) { static uint32_t none; return &none; }
+unsigned groove_screen_web_target_count(void) { return 0; }
+int groove_screen_web_adjust(unsigned context, unsigned action, unsigned index, unsigned owner, int delta)
+{ (void)context; (void)action; (void)index; (void)owner; (void)delta; return -1; }
+const char *groove_screen_web_knobs(void) { return &web_knobs[0][0][0]; }
+unsigned groove_screen_web_first(void) { return 0; }
+int groove_screen_web_step(unsigned step, unsigned toggle) { (void)step; (void)toggle; return -1; }
+void groove_screen_snapshot(uint8_t state[8])
+{
+    state[0] = (uint8_t)track; state[1] = (uint8_t)page; state[2] = 0; state[3] = 0;
+    state[4] = 0; state[5] = 0; state[6] = (uint8_t)k_page; state[7] = (uint8_t)(octave + 24);
+}
+#elif defined(FM1_HOST_TEST)
 int groove_screen_preset(unsigned slot)
 {
     if (slot >= GROOVE_PROJECT_SLOTS) return GROOVE_PROJECT_INVALID;

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
 /* Kaskade-Seiten im Bildschirm (wird von screen.c eingebunden).
- * K1–K4 ändern die vier Werte der Seite, ALGORITHM blättert die Seiten,
- * PRESETS wählt die Stimme: ALL oder V1–V6. EDIT/ENV/LFO springen auf Seiten. */
+ * K1–K4 ändern die vier Werte der Seite, ALGORITHM blättert die Seiten.
+ * Synth-Modus: SELECT wählt die Stimme (ALL, V1–V6), PRESETS blättert die Presets.
+ * Groovebox: PRESETS wählt die Stimme. EDIT/ENV/LFO/FX springen auf Seiten. */
 #include "kaskade.h"
 
 #define KP_G(x) (64 + (x))
@@ -21,12 +22,14 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"POLY MOD", {KL_LPWM, KL_PMFE, KL_PMO2, KL_PMDEST}},
     {"VOICE", {KL_ANALOG, KL_VEL, KP_G(KG_UDET), KP_G(KG_BEND)}},
     {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_SPREAD), KP_G(KG_VOLUME)}},
-    {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}}};
+    {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}},
+    {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), 252}}};   /* 252: Tempo */
 enum { K_PAGES = sizeof k_pages / sizeof k_pages[0] };
 static unsigned k_page, k_cat, k_sel, k_user;
 static int k_target;   /* -1: alle Stimmen (in groove_screen_init gesetzt) */
 
 static unsigned is_kaskade(unsigned t) { return kaskade_track() == t; }
+static unsigned k_bpm(void) { struct groove_view v = {0}; groove_get_view(0, 0, &v); return v.tempo; }
 /* Die Kaskade-Spur nutzt ihre eigene Lautstärke; die Engine-Stimme bleibt auf 0. */
 static unsigned track_volume(unsigned t, unsigned engine_volume)
 {
@@ -57,6 +60,7 @@ static void k_value(unsigned col, const char **label, char value[12])
         else { *label = "PRESET"; decimal(value, (int)k_sel + 1, 2); }
         return;
     }
+    if (p == 252) { *label = "BPM"; decimal(value, (int)k_bpm(), 1); return; }
     if (p == 253) {
         static const char *const ul[4] = {"SLOT", "LOAD", "SAVE", "PRESET"};
         *label = ul[col];
@@ -126,7 +130,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
     }
     text(8, 36, "KASKADE", 2, K_CREAM, BACK);
     text(96, 36, "P8", 2, K_LED, BACK);
-    text(132, 36, "T", 1, K_LINE, BACK); number(138, 36, track + 1, 1, 1, K_CREAM, BACK);
+    if (!KASKADE_SYNTH) { text(132, 36, "T", 1, K_LINE, BACK); number(138, 36, track + 1, 1, 1, K_CREAM, BACK); }
     number(132, 46, k_page + 1, 2, 1, K_LINE, BACK); text(144, 46, "/", 1, K_LINE, BACK); number(150, 46, K_PAGES, 2, 1, K_LINE, BACK);
     /* Programmanzeige: Werk-Preset der gewählten Stimme */
     unsigned pi = kp->layer_preset[k_layer()], pn = pi < kaskade_preset_count() ? pi - kaskade_category_first(kaskade_preset_category(pi)) + 1 : 0;
@@ -168,7 +172,8 @@ static __attribute__((noinline)) void kaskade_draw(void)
             int cx = 36 + 56 * (int)i, cy = 112;
             const char *label; char shown[12];
             k_value(i, &label, shown);
-            if (p >= 64) { value = kp->g[p - 64]; mx = kaskade_global_param(p - 64)->max; }
+            if (p == 252) { value = k_bpm() - 30U; mx = 270; }
+            else if (p >= 64) { value = kp->g[p - 64]; mx = kaskade_global_param(p - 64)->max; }
             else { value = kp->l[k_layer()][p]; mx = kaskade_layer_param(p)->max; }
             for (unsigned k = 0; k < 28; k += 3) paint_fill((unsigned)(cx + dir[k][0] * 19 / 10), (unsigned)(cy + dir[k][1] * 19 / 10), 2, 2, K_LINE);
             k_disc(cx, cy, 14, K_RIM);
@@ -209,7 +214,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
         k_value(col, &label, value);
         knob(col, label, value, K_LED);
     }
-    text(6, 231, notice ? notice : "ALGORITHM PAGE  PRESETS VOICE", 1, notice ? AMBER : K_LINE, BACK);
+    text(6, 231, notice ? notice : KASKADE_SYNTH ? "ALGO PAGE SEL VOICE PRESETS SOUND" : "ALGORITHM PAGE  PRESETS VOICE", 1, notice ? AMBER : K_LINE, BACK);
 }
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
@@ -219,10 +224,23 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
         if (!k_page) k_sync_browser();
     }
     const struct kaskade_patch *kp = kaskade_patch_get();
-#if KASKADE_HAS_MULTI
+#if KASKADE_SYNTH
+    /* PRESETS blättert durch alle Presets (über Kategorien hinweg) */
     if (controls->encoders[6]) {
+        unsigned cur = kp->layer_preset[k_layer()], n = kaskade_preset_count();
+        int i = cur < n ? (int)cur + controls->encoders[6] : 0;
+        i = clamp(i, 0, (int)n - 1);
+        kaskade_preset_load((unsigned)i, k_target); k_sync_browser(); groove_project_touch();
+        kp = kaskade_patch_get();
+    }
+#define K_VOICE_ENC 0
+#else
+#define K_VOICE_ENC 6
+#endif
+#if KASKADE_HAS_MULTI
+    if (controls->encoders[K_VOICE_ENC]) {
         int nv = k_voices(kp);
-        int t = clamp(k_target + controls->encoders[6], -1, nv - 1);
+        int t = clamp(k_target + controls->encoders[K_VOICE_ENC], -1, nv - 1);
         if (t >= 0 && kp->g[KG_MODE] != KASKADE_MULTI) {
             kaskade_global_edit(KG_MODE, KASKADE_MULTI - kp->g[KG_MODE]);
             notice = "MULTI MODE"; notice_until = now + 2000U;
@@ -252,6 +270,7 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
             continue;
         }
 #endif
+        if (p == 252) { groove_tempo_edit(d); continue; }
         if (p == 255) {
             if (!col) { k_cat = (unsigned)clamp((int)k_cat + d, 0, (int)kaskade_category_count() - 1); k_sel = 0; }
             else {

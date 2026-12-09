@@ -90,7 +90,7 @@ def defs(table):
     # {"NAME", max, default, …} – max darf ein Ausdruck sein (z. B. KASKADE_HAS_MULTI ? 3 : 2)
     return [int(m.group(1)) for m in re.finditer(r'\{"[^"]*", [^,]+, (\d+)', body)]
 LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
-assert len(LDEF) == 39 and len(GDEF) == 11, (len(LDEF), len(GDEF))
+assert len(LDEF) == 39 and len(GDEF) == 14, (len(LDEF), len(GDEF))
 blob, offs = [], []
 for s_, gv, lv in pres:
     offs.append(len(blob))
@@ -103,7 +103,7 @@ for s_, gv, lv in pres:
 o = ['/* Erzeugt von tools/kaskade/gen_presets.py – nicht von Hand ändern. */',
      'enum { KP_COUNT = %d, KP_CATEGORIES = %d, KP_BYTES = %d };' % (len(pres), len(cats), len(blob)),
      'struct kp_category { const char *name; uint8_t first, size; };',
-     '_Static_assert(KG_COUNT == 11 && KL_COUNT == 39, "Preset-Tabelle passt nicht zu kaskade.h");',
+     '_Static_assert(KG_COUNT == 14 && KL_COUNT == 39, "Preset-Tabelle passt nicht zu kaskade.h");',
      'static const struct kp_category kp_categories[KP_CATEGORIES] = {']
 o += ['    {"%s", %d, %d},' % c for c in cats] + ['};']
 o.append('static const uint8_t kp_data[KP_BYTES] = {')

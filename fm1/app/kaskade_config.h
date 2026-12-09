@@ -10,6 +10,10 @@
 #ifndef KASKADE_USER_SLOTS
 #define KASKADE_USER_SLOTS 6
 #endif
+/* KASKADE_SYNTH: 1 = der FM-1 ist nur Kaskade (keine Groovebox-Spuren, Seiten, Sequencer) */
+#ifndef KASKADE_SYNTH
+#define KASKADE_SYNTH 1
+#endif
 /* KASKADE_KEEP_DX7: 0 = DX7 ausgeblendet (Bibliothek, Editor), Platz für Kaskade */
 #ifndef KASKADE_KEEP_DX7
 #define KASKADE_KEEP_DX7 0

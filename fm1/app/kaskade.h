@@ -24,7 +24,7 @@ enum {
 /* Parameter für das ganze Instrument. */
 enum {
     KG_MODE, KG_MVOICES /* Stimmenzahl 4/5/6 (auch Poly/Unison) */, KG_UDET, KG_DIST, KG_SPREAD, KG_FX, KG_FXMIX, KG_FXRATE, KG_FXDEPTH,
-    KG_VOLUME, KG_BEND,
+    KG_VOLUME, KG_BEND, KG_DLYMIX, KG_DLYDIV, KG_DLYFB,
     KG_COUNT
 };
 enum { KASKADE_POLY, KASKADE_MONO, KASKADE_UNISON, KASKADE_MULTI };
@@ -62,6 +62,7 @@ void kaskade_preset_load(unsigned i, int layer);
 FM1_AUDIO_CODE unsigned kaskade_track(void);
 void kaskade_track_set(unsigned track);
 void kaskade_mute(unsigned muted);
+void kaskade_tempo(unsigned bpm);   /* Tempo für das Delay (Control-Task) */
 /* Live-Noten und MIDI für die Kaskade-Spur (Control- oder Routing-Task). */
 void kaskade_post(unsigned lane, const uint8_t *m, size_t n); /* lane 0 Control, 1 MIDI-Routing */
 unsigned kaskade_active_mask(void);
