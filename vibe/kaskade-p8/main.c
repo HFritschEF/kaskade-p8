@@ -26,7 +26,8 @@ static const struct { const char *title; uint8_t p[4]; } PAGES[] = {
     {"POLY MOD", {KL_LPWM, KL_PMFE, KL_PMO2, KL_PMDEST}},
     {"VOICE", {KL_ANALOG, KL_VEL, KP_G(KG_UDET), KP_G(KG_BEND)}},
     {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_SPREAD), KP_G(KG_VOLUME)}},
-    {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}}};
+    {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}},
+    {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), KP_G(KG_VOLUME)}}};
 enum { NPAGES = sizeof PAGES / sizeof PAGES[0] };
 /* Soft keys F1–F6 (auch per Klick in die unterste Zeile): direkte Seiten */
 static const int FPAGE[6] = {0, 1, 2, 5, 8, 13};
@@ -193,7 +194,7 @@ void vibe_on_event(const vibe_event *e)
         if (e->id == VB_LEFT && page > 0) page--;
         if (e->id == VB_RIGHT && page < NPAGES - 1) page++;
         if (e->id >= VB_K1 && e->id <= VB_K6) { static const int jump[6] = {0, 2, 5, 7, 9, 13}; page = jump[e->id - VB_K1]; }
-        if (e->id >= VB_F1 && e->id <= VB_F6) page = FPAGE[e->id - VB_F1];
+        if (e->id >= VB_F1 && e->id <= VB_F6) { int f = e->id - VB_F1; page = f == 5 && page == FPAGE[5] ? FPAGE[5] + 1 : FPAGE[f]; }  /* FX: Mod-FX, nochmal: Delay */
         if (page == 0) sync_browser();
         break;
     case VIBE_EV_ENCODER: {
@@ -217,6 +218,8 @@ void vibe_on_event(const vibe_event *e)
 void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
 {
     (void)in;
+    const vibe_transport_info *ti = vibe_transport();   /* Delay folgt dem Tempo der DAW */
+    if (ti && ti->has && ti->bpm > 0) kaskade_tempo((unsigned)(ti->bpm + 0.5f));
     for (int n = 0; n < frames; n++) {
         if (bpos >= 128) { for (int i = 0; i < 256; i++) blk[i] = 0; kaskade_render_add(blk); bpos = 0; }
         out_l[n] = (float)blk[2 * bpos] * (1.0f / 8388608.0f);
@@ -399,7 +402,7 @@ void vibe_on_draw(uint16_t *fb)
     if (notice && vibe_frames() - notice_at < 72000) vg_text(notice, 360, 40, VG_SMALL, C_AMBER, VG_RIGHT);
     /* Soft keys F1–F6 in der untersten Zeile */
     for (int i = 0; i < 6; i++) {
-        int x = 12 + i * 76, on = page == FPAGE[i] || (i == 4 && (page == 7 || page == 8)) || (i == 2 && (page == 3 || page == 4));
+        int x = 12 + i * 76, on = page == FPAGE[i] || (i == 4 && (page == 7 || page == 8)) || (i == 2 && (page == 3 || page == 4)) || (i == 5 && page == 14);
         vg_frame(x, 288, 70, 26, 2, on ? C_CREAM : 0x3a3833);
         vg_text(FNAME[i], x + 35, 294, VG_SMALL, on ? C_CREAM : C_LINE, VG_CENTER);
         if (on) vg_rect(x + 2, 310, 66, 2, C_LED);

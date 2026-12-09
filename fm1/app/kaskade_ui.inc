@@ -186,7 +186,53 @@ static __attribute__((noinline)) void kaskade_draw(void)
         }
         /* Kurvenfenster: Hüllkurve bzw. Filterverlauf, wie auf einem kleinen Oszilloskop */
         unsigned p0 = k_pages[k_page].p[0];
-        if (p0 == KL_FA || p0 == KL_AA || p0 == KL_CUT) {
+        if (p0 == KL_O1OCT || p0 == KL_LWAVE || p0 == KL_M1 || p0 == KP_G(KG_DLYMIX)) {
+            const uint8_t *L = kp->l[k_layer()];
+            frame(14, 156, 212, 24, K_LEDOFF);
+            if (p0 == KL_M1) {
+                /* Mixer: vier Pegelbalken (OSC1, OSC2, SUB, NOISE) */
+                static const uint8_t m[4] = {KL_M1, KL_M2, KL_MSUB, KL_MNOISE};
+                for (unsigned i = 0; i < 4; ++i) {
+                    unsigned h = L[m[i]] * 20U / 100U;
+                    paint_fill(26 + i * 52, 158, 36, 20, K_LEDOFF);
+                    paint_fill(26 + i * 52, 178 - h, 36, h, K_LED);
+                }
+            } else if (p0 == KP_G(KG_DLYMIX)) {
+                /* Delay: Echos, im Abstand der Notenlänge, mit dem Feedback abklingend */
+                static const uint8_t gap[5] = {12, 16, 24, 36, 48};
+                float a = kp->g[KG_DLYMIX] / 100.0f;
+                paint_fill(18, 158, 3, 20, K_CREAM);
+                for (unsigned x = 18 + gap[kp->g[KG_DLYDIV] % 5]; x < 222 && a > 0.04f; x += gap[kp->g[KG_DLYDIV] % 5]) {
+                    unsigned h = (unsigned)(a * 20.0f);
+                    paint_fill(x, 178 - h, 3, h, K_LED);
+                    a *= kp->g[KG_DLYFB] / 110.0f;
+                }
+            } else {
+                /* Wellenform: Oszillatoren 1 und 2 nebeneinander bzw. LFO, je zwei Perioden */
+                unsigned two = p0 == KL_O1OCT;
+                for (unsigned o = 0; o <= two; ++o) {
+                    int x0 = two ? 16 + (int)o * 106 : 16, w = two ? 102 : 208, py = 168;
+                    float wv = two ? L[o ? KL_O2WAVE : KL_O1WAVE] / 20.0f : 0;
+                    for (int x = 0; x <= w; x += 2) {
+                        float t = (float)x / (float)w * 2.0f; t -= (float)(int)t;
+                        float y;
+                        if (!two) {
+                            static const int8_t sh[8] = {6, -3, 8, -7, 2, -8, 5, -1};
+                            unsigned lw = L[KL_LWAVE];
+                            y = lw == 0 ? (t < 0.5f ? 4.0f * t - 1.0f : 3.0f - 4.0f * t) : lw == 1 ? (t < 0.5f ? 1.0f : -1.0f)
+                              : lw == 2 ? 1.0f - 2.0f * t : lw == 3 ? 2.0f * t - 1.0f : sh[(x * 8 / (w + 1)) & 7] / 8.0f;
+                        } else {
+                            float tri = t < 0.5f ? 4.0f * t - 1.0f : 3.0f - 4.0f * t, saw = 2.0f * t - 1.0f;
+                            float pw = wv > 2.0f ? 0.5f - 0.42f * (wv - 2.0f) : 0.5f, sq = t < pw ? 1.0f : -1.0f;
+                            y = wv < 1.0f ? tri + (saw - tri) * wv : wv < 2.0f ? saw + (sq - saw) * (wv - 1.0f) : sq;
+                        }
+                        int ny = 168 - (int)(y * 9.0f);
+                        if (x) line(x0 + x - 2, py, x0 + x, ny, K_LED);
+                        py = ny;
+                    }
+                }
+            }
+        } else if (p0 == KL_FA || p0 == KL_AA || p0 == KL_CUT) {
             const uint8_t *v = kp->l[k_layer()] + p0;
             frame(14, 156, 212, 24, K_LEDOFF);
             if (p0 == KL_CUT) {

@@ -833,17 +833,20 @@ _Static_assert(GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS <= 3 * KS_PER_SECTOR, "
 static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 
 /* Plätze: 0–15 Projekte, 16–21 eigene Klänge, ab 24 überschriebene Werk-Presets
- * (Sektoren ab GROOVE_LIBRARY_OFFSET – ohne DX7 frei). */
+ * (eigene Sektoren ab GROOVE_KASKADE_FACTORY_OFFSET im abgeschalteten Sample-Bereich). */
 enum { KS_FACTORY0 = 3 * KS_PER_SECTOR, KS_SLOTS = KS_FACTORY0 + KP_COUNT };
-#ifndef KASKADE_NORMALIZE   /* der Pegel-Abgleich misst alle 130 Presets mit der FM-1-Engine */
-_Static_assert(!KASKADE_KEEP_DX7 && KS_SLOTS <= 7 * KS_PER_SECTOR, "kaskade factory copies");
-#endif
+_Static_assert(KP_COUNT <= 17 * KS_PER_SECTOR, "kaskade factory copies");
+static uint32_t ks_addr(unsigned slot)
+{
+    if (slot >= KS_FACTORY0) { slot -= KS_FACTORY0; return GROOVE_KASKADE_FACTORY_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES; }
+    return GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES;
+}
 /* p = 0: Platz löschen */
 static KC int ks_write(unsigned slot, const struct kaskade_patch *p)
 {
     if (slot >= KS_SLOTS) return -1;
     if (fm1_flash_size() < GROOVE_FLASH_BYTES) return FM1_FLASH_UNAVAILABLE;
-    uint32_t addr = GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES;
+    uint32_t addr = ks_addr(slot);
     int r = fm1_flash_read(addr, ks_sector, sizeof ks_sector);
     if (r) return r;
     struct ks_record *all = (struct ks_record *)ks_sector;
@@ -864,7 +867,7 @@ static KC int ks_write(unsigned slot, const struct kaskade_patch *p)
 }
 static KC int ks_read(unsigned slot, struct ks_record *rec)
 {
-    uint32_t addr = GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES + (slot % KS_PER_SECTOR) * sizeof *rec;
+    uint32_t addr = ks_addr(slot) + (slot % KS_PER_SECTOR) * sizeof *rec;
     int r = slot >= KS_SLOTS ? -1 : fm1_flash_size() < GROOVE_FLASH_BYTES ? FM1_FLASH_UNAVAILABLE : 0;
     if (!r) r = fm1_flash_read(addr, rec, sizeof *rec);
     if (!r && (rec->magic != KS_MAGIC || rec->slot != slot || rec->crc != ~groove_crc32(~0U, rec, offsetof(struct ks_record, crc)))) r = 1;

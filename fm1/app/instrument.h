@@ -334,7 +334,9 @@ enum { GROOVE_SAMPLE_OFFSET = 69632, GROOVE_SAMPLE_BYTES = 466944,
 enum { GROOVE_TUNING_OFFSET = GROOVE_FLASH_BYTES - 4096,
        GROOVE_LIBRARY_OFFSET = GROOVE_TUNING_OFFSET - 4 * 4096,
        GROOVE_KASKADE_OFFSET = GROOVE_LIBRARY_OFFSET - 3 * 4096,  /* 16 Projekte + eigene Kaskade-Klänge */
-       GROOVE_SAMPLE_LIMIT = GROOVE_KASKADE_OFFSET - GROOVE_SAMPLE_OFFSET };
+       /* überschriebene Werk-Presets: 17 Sektoren zu je 8 (bis 136 Presets) */
+       GROOVE_KASKADE_FACTORY_OFFSET = GROOVE_KASKADE_OFFSET - 17 * 4096,
+       GROOVE_SAMPLE_LIMIT = GROOVE_KASKADE_FACTORY_OFFSET - GROOVE_SAMPLE_OFFSET };
 /* Finish any committed shared journal before starting a new transaction. */
 int groove_storage_prepare(void);
 void groove_samples_init(void);
