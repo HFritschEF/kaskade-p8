@@ -46,7 +46,7 @@ static float k_sr = 44100.0f;   /* Abtastrate des Hosts */
 #else
 #define IS_POLY(m) ((m) == KASKADE_POLY)
 #endif
-#define CTRL 16             /* Steuerrate: alle 16 Samples (Rechenzeit auf dem FM-1) */
+#define CTRL 32             /* Steuerrate: alle 32 Samples; Filter gleitet dazwischen pro Sample */
 #define PI_F 3.14159265f
 
 /* ======================================================================
@@ -238,7 +238,7 @@ static KA void weights(float w, struct wv *o)
     else if (w < 2.0f) { o->t = 0; o->s = 2.0f - w; o->q = w - 1.0f; o->pw = 0.5f; }
     else { o->t = 0; o->s = 0; o->q = 1.0f; o->pw = 0.5f - 0.42f * (w - 2.0f); }
 }
-static KA float osc(float t, float dt, const struct wv *w, int ns)
+KAI float osc(float t, float dt, const struct wv *w, int ns)
 {
     float y = 0;
     if (w->t > 0) y += w->t * (2.0f * (t < 0.5f ? 1.0f - 2.0f * t : 2.0f * t - 1.0f) - 1.0f
@@ -273,20 +273,30 @@ struct voice {
 struct lfo { float ph, o, sh; };
 static struct voice V[KASKADE_VOICES];
 static struct lfo LF[KASKADE_LAYERS], WH;
+/* LFO je Ebene: Startwert und Änderung über den Block – die Stimmen lesen dazwischen
+ * interpoliert (k_frac), damit Tonhöhe und Filter nicht alle 128 Samples springen. */
 static float lP[KASKADE_LAYERS], lF[KASKADE_LAYERS], lW[KASKADE_LAYERS];
+static float lPd[KASKADE_LAYERS], lFd[KASKADE_LAYERS], lWd[KASKADE_LAYERS];
+static float lPn[KASKADE_LAYERS], lFn[KASKADE_LAYERS], lWn[KASKADE_LAYERS], k_frac;
 static uint8_t stack_n[16]; static unsigned stack_size;
 static uint32_t k_age, rng;
 #if KASKADE_HAS_MULTI
 static unsigned rr;
 #endif
-static unsigned sus, last_note, k_cap = KASKADE_VOICES;
+/* Höchstzahl gleichzeitiger Stimmen: der FM-1 schafft 6 Stimmen mit langem Ausklang nicht sicher */
+#ifdef KASKADE_VIBE
+#define K_CAP0 KASKADE_VOICES
+#else
+#define K_CAP0 5
+#endif
+static unsigned sus, last_note, k_cap = K_CAP0;
 static float bend_v, mw;
 static volatile unsigned active_mask;
 /* Bus-Effekte */
 enum { FXN = 2048 };
 static float fxl[FXN], fxr[FXN];
 static unsigned fxw;
-static float fxph, dcx[2], dcy[2];
+static float fxph, fxs, dcx[2], dcy[2];
 /* Delay: eine Leitung mit halber Abtastrate in 16 Bit (32 KB, bis 0,74 s), dunkles Feedback */
 enum { DN = 16384 };
 static int16_t dline[DN];
@@ -463,15 +473,16 @@ static KA void voice_control(struct voice *v)
     v->da += (v->ta - v->da) * 0.002f; v->db += (v->tb - v->db) * 0.002f; v->dc += (v->tc - v->dc) * 0.002f;
     float vf = 1.0f - L->vel + L->vel * v->vel;
     float pe = L->pmfe * v->fe * vf; v->pe = pe;
-    float nb = v->pitch + v->uo + bend_v * GD.bend + lP[l] - 69.0f;
+    const float lp = lP[l] + lPd[l] * k_frac, lf = lF[l] + lFd[l] * k_frac, lw = lW[l] + lWd[l] * k_frac;
+    float nb = v->pitch + v->uo + bend_v * GD.bend + lp - 69.0f;
     int fA = L->pmfreq && L->sync < 0.5f, fB = L->pmfreq && L->sync >= 0.5f;
     float dt1 = 440.0f * e2((nb + L->oct1 + (v->c1 + v->da * 0.12f) * an) / 12.0f + (fA ? pe * 5.0f : 0)) / KSR;
     float dt2 = 440.0f * e2((nb + L->oct2 + L->semi2 + (v->c2 + v->db * 0.12f) * an) / 12.0f + (fB ? pe * 5.0f : 0)) / KSR;
     v->dt1 = dt1 > 0.45f ? 0.45f : dt1; v->dt2 = dt2 > 0.45f ? 0.45f : dt2;
-    float sh1 = L->w1 + lW[l] + (L->pmshape ? pe * 1.5f : 0); v->sh1 = sh1;
-    weights(sh1, &v->w1); weights(L->w2 + lW[l], &v->w2);
+    float sh1 = L->w1 + lw + (L->pmshape ? pe * 1.5f : 0); v->sh1 = sh1;
+    weights(sh1, &v->w1); weights(L->w2 + lw, &v->w2);
     float rc = L->res > 0.75f ? (L->res - 0.75f) * 0.2f : 0;
-    float co = L->cutoct + rc + L->kbd * ((float)v->note - 60.0f) / 12.0f + L->feg * v->fe * vf + lF[l]
+    float co = L->cutoct + rc + L->kbd * ((float)v->note - 60.0f) / 12.0f + L->feg * v->fe * vf + lf
              + (v->dc * 0.12f) * an + (L->pmlpf ? pe * 5.0f : 0);
     float hz = e2(co); if (hz < 8.0f) hz = 8.0f; else if (hz > 19000.0f) hz = 19000.0f;
     float g = tanp(PI_F * hz / KSR), G = g / (1.0f + g), b = 1.0f - G;
@@ -504,7 +515,7 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
     const float pmo = L->pmo2, bias = 0.02f * L->analog;
     const float pl = GD.pl[v->idx] * gv, pr = GD.pr[v->idx] * gv;
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
-        if ((j & (hq ? CTRL / 2 - 1 : CTRL - 1)) == 0) voice_control(v);
+        if ((j & (hq ? CTRL / 2 - 1 : CTRL - 1)) == 0) { k_frac = (float)j * (1.0f / FM1_BLOCK_FRAMES); voice_control(v); }
         v->G += v->dG; v->k += v->dk; v->c0g += v->d0; v->c1g += v->d1; v->c2g += v->d2; v->c3g += v->d3;
         v->G4 += v->dG4; v->inv += v->dinv;
         /* Hüllkurven */
@@ -578,13 +589,21 @@ KA void kaskade_render_add(int32_t *output)
     for (unsigned l = 0; l < nl && l < KASKADE_LAYERS; ++l) {
         const struct layer_dsp *L = &LD[l];
         float o = lfo(&LF[l], L->linc * (float)(FM1_BLOCK_FRAMES / CTRL), (int)L->lwave);
-        lP[l] = o * L->lpitch + wl * 0.58f * mw; lF[l] = o * L->lfilt; lW[l] = o * L->lpwm;
+        float np = o * L->lpitch + wl * 0.58f * mw, nf = o * L->lfilt, nw = o * L->lpwm;
+        lP[l] = lPn[l]; lPd[l] = np - lPn[l]; lPn[l] = np;
+        lF[l] = lFn[l]; lFd[l] = nf - lFn[l]; lFn[l] = nf;
+        lW[l] = lWn[l]; lWd[l] = nw - lWn[l]; lWn[l] = nw;
     }
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) tl[j] = tr[j] = 0.0f;  /* keine libc im Interrupt */
     float gv = GD.mode == KASKADE_UNISON ? 0.14f : GD.mode == KASKADE_MONO ? 0.55f : 0.28f;
     unsigned mask = 0;
     unsigned nact = 0;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) nact += V[i].act;
+    /* Rechenzeit: klingen 5 oder 6 Stimmen, blenden losgelassene Stimmen unter -30 dB schnell aus.
+     * Der leise Rest eines langen Release verschwindet unter den neuen Noten. */
+    if (nact >= 5)
+        for (unsigned i = 0; i < KASKADE_VOICES; ++i)
+            if (V[i].act && !V[i].gate && V[i].ae < 0.03f) V[i].kill = 1;
     /* Sparsame Rechnung auf FM-1 und VIBE FM gleich (gleicher Klang zum Vorhören); der Filter
      * gleitet ohnehin pro Sample. Die feinere Variante (hq) brachte lange Pad-Ausklänge in die Überlast. */
     const unsigned hq = 0; (void)nact;
@@ -606,14 +625,17 @@ KA void kaskade_render_add(int32_t *output)
     /* Modulationseffekt */
     if (GD.fx) {
         fxph += GD.fxinc; if (fxph >= 1.0f) fxph -= 1.0f;
-        float s = fxph < 0.5f ? 4.0f * fxph - 1.0f : 3.0f - 4.0f * fxph; /* Dreieck */
+        float s1 = fxph < 0.5f ? 4.0f * fxph - 1.0f : 3.0f - 4.0f * fxph; /* Dreieck */
+        float s = fxs, ds = (s1 - fxs) * (1.0f / FM1_BLOCK_FRAMES);   /* pro Sample gleiten: keine Sprünge im Lesekopf */
+        fxs = s1;
         float mix = GD.fxmix, dep = GD.fxdepth;
         {
             /* 1 Chorus, 2 Ensemble (langsamer, tiefer), 3 Flanger */
             float base = GD.fx == 3 ? 60.0f : GD.fx == 2 ? 900.0f : 600.0f, depth = (GD.fx == 3 ? 260.0f : GD.fx == 2 ? 600.0f : 350.0f) * dep;
             float fbk = GD.fx == 3 ? 0.6f * dep : 0.0f;
-            float dl = base + depth * (0.5f + 0.5f * s), dr = base + depth * (0.5f - 0.5f * s);
             for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
+                s += ds;
+                float dl = base + depth * (0.5f + 0.5f * s), dr = base + depth * (0.5f - 0.5f * s);
                 unsigned w = fxw++ & (FXN - 1);
                 float pl = (float)w - dl, pr = (float)w - dr;
                 if (pl < 0) pl += FXN;
@@ -674,7 +696,7 @@ unsigned kaskade_active_mask(void) { return active_mask; }
 /* Bei Überlast des Audio-Interrupts: eine Stimme weniger (mindestens 2); gibt die neue Zahl zurück */
 KC unsigned kaskade_overload(void)
 {
-    static unsigned cap = KASKADE_VOICES;
+    static unsigned cap = K_CAP0;
     if (cap > 2) { --cap; lane_post(3U << 24 | cap); }
     return cap;
 }

@@ -22,7 +22,7 @@ jobs:
               tools/kaskade/ktest.c app/kaskade.c -lm -o ktest
           ./ktest | tee ktest.log
           grep -q "NaN 0" ktest.log
-          grep -q "Maske nach 6 Noten: 3f" ktest.log
+          grep -qE "Maske nach 6 Noten: (3f|1f)" ktest.log   # FM-1: höchstens 5 Stimmen
 
   baseline:
     # einmalig: Größe der unveränderten FM1-Open-Firmware als Vergleich
