@@ -267,7 +267,7 @@ struct voice {
     float dt1, dt2, G, k, Gh, c0g, c1g, c2g, c3g, G4, inv, pe, sh1, amp;
     /* Filterkoeffizienten gleiten pro Sample zum nächsten Steuerwert: keine Treppen (Zipper) */
     float dG, dk, d0, d1, d2, d3, dG4, dinv;
-    uint8_t fresh;
+    uint8_t fresh, kill;
     struct wv w1, w2;
 };
 struct lfo { float ph, o, sh; };
@@ -302,6 +302,7 @@ static KA KS void start(struct voice *v, unsigned n, float vel, float uo, int tr
     const struct layer_dsp *L = &LD[v->layer];
     if (L->gc >= 1.0f) v->pitch = (float)n; else if (!v->act) v->pitch = (float)last_note;
     if (!v->act) v->fresh = 1;
+    v->kill = 0;
     v->tgt = (float)n; v->note = (uint8_t)n; v->uo = uo; v->vel = vel; v->gate = 1; v->held = 0; v->act = 1; v->age = ++k_age;
     if (trig || v->ast == 0 || v->ast == 3) { v->fst = 1; v->ast = 1; }
 }
@@ -410,7 +411,7 @@ static KA KS void handle(uint32_t e)
     if (cmd == 2) { all_off(0); sus = 0; return; }      /* Programmwechsel */
     if (cmd == 3) {                                      /* Stimmen-Obergrenze */
         k_cap = e & 7U;
-        for (unsigned i = k_cap; i < KASKADE_VOICES; ++i) V[i].act = V[i].gate = 0;
+        for (unsigned i = k_cap; i < KASKADE_VOICES; ++i) if (V[i].act) { V[i].gate = V[i].held = 0; V[i].ast = V[i].fst = 3; V[i].kill = 1; }
         return;
     }
     switch (st) {
@@ -496,7 +497,8 @@ static float tl[FM1_BLOCK_FRAMES], tr[FM1_BLOCK_FRAMES];
 KAI void render_voice_q(struct voice *v, float gv, const int hq)
 {
     const struct layer_dsp *L = &LD[v->layer];
-    const float cfa = L->cfa, cfd = L->cfd, fs = L->fs, cfr = L->cfr, caa = L->caa, cad = L->cad, as = L->as, car = L->car, gc = L->gc;
+    /* v->kill: Stimme über der Überlast-Grenze klingt in ~5 ms aus statt hart abzureißen */
+    const float cfa = L->cfa, cfd = L->cfd, fs = L->fs, cfr = L->cfr, caa = L->caa, cad = L->cad, as = L->as, car = v->kill ? 0.005f : L->car, gc = L->gc;
     const float m1 = L->m1, msub = L->msub, m2 = L->m2, mn = L->mnoise * 1.6f, mfb = L->mfb * 1.8f, drv = L->drive, post = L->post;
     const int sync = L->sync >= 0.5f, slope = L->slope, audiopm = (L->pmo2 > 1e-4f || L->pmo2 < -1e-4f) && L->pmfreq;
     const float pmo = L->pmo2, bias = 0.02f * L->analog;
@@ -511,7 +513,7 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
         else if (v->fst == 3) v->fe -= v->fe * cfr;
         if (v->ast == 1) { v->ae += (1.3f - v->ae) * caa; if (v->ae >= 1.0f) { v->ae = 1.0f; v->ast = 2; } }
         else if (v->ast == 2) v->ae += (as - v->ae) * cad;
-        else if (v->ast == 3) { v->ae -= v->ae * car; if (v->ae < 2e-5f) { v->ae = 0; v->ast = 0; v->fst = 0; v->act = 0; return; } }
+        else if (v->ast == 3) { v->ae -= v->ae * car; if (v->ae < 1e-4f) { v->ae = 0; v->ast = 0; v->fst = 0; v->act = 0; return; } }
         v->pitch += (v->tgt - v->pitch) * gc;
         /* Oszillatoren (eine Probe verzögert, damit BLEP-Korrekturen beider Seiten wirken) */
         float dt1 = v->dt1;
@@ -529,8 +531,9 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
             t2 = d * dt2; o2c = osc(t2, dt2, &v->w2, 1) + 0.5f * hj * (2.0f * d - d * d - 1.0f); v->o2d += 0.5f * hj * d * d;
         } else { t2 = v->p2 + dt2; if (t2 >= 1.0f) t2 -= 1.0f; o2c = osc(t2, dt2, &v->w2, 0); }
         v->p2 = t2; float o2 = v->o2d; v->o2d = o2c;
-        float wn = rnd(); v->nl += (wn - v->nl) * 0.35f;
-        float x = (m1 * o1 + msub * sb + m2 * o2 + mn * v->nl + mfb * v->fb) * drv + bias + wn * 3e-4f;
+        float x = m1 * o1 + msub * sb + m2 * o2 + mfb * v->fb;
+        if (mn > 0.0f) { float wn = rnd(); v->nl += (wn - v->nl) * 0.35f; x += mn * v->nl; }   /* Rauschen nur wenn benutzt */
+        x = x * drv + bias;
         if (v->Gh > 0) { float hv = (x - v->h) * v->Gh, lp = hv + v->h; v->h = lp + hv; x -= lp; }
         /* Ladder: lineare Schätzung der Rückkopplung, Sättigung am Eingang */
         const float G = v->G;
@@ -582,11 +585,9 @@ KA void kaskade_render_add(int32_t *output)
     unsigned mask = 0;
     unsigned nact = 0;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) nact += V[i].act;
-#ifdef KASKADE_VIBE
-    const unsigned hq = 1; (void)nact;   /* VIBE FM: genug Rechenzeit, immer die beste Qualität */
-#else
-    const unsigned hq = nact <= 4;
-#endif
+    /* Sparsame Rechnung auf FM-1 und VIBE FM gleich (gleicher Klang zum Vorhören); der Filter
+     * gleitet ohnehin pro Sample. Die feinere Variante (hq) brachte lange Pad-Ausklänge in die Überlast. */
+    const unsigned hq = 0; (void)nact;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act) {
         k_ctrl_r = hq ? 2.0f / CTRL : 1.0f / CTRL;
         if (hq) render_voice_q(&V[i], gv, 1); else render_voice_q(&V[i], gv, 0);
