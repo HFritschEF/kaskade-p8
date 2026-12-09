@@ -1388,6 +1388,7 @@ static void draw_page_body(const struct fm1_ble_status *ble)
 {
 #if KASKADE_SYNTH
     (void)ble;
+    synth_keep();
     synth_body();
 #else
     unsigned visible = boot_active ? STARTUP : glo_down && glo_used ? MIX : page;

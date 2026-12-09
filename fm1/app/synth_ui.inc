@@ -15,6 +15,16 @@
 #if KASKADE_SYNTH
 static void boot_draw(void);
 static int release_keys(void);
+/* Das Firmware-Paket verlangt, dass die Bluetooth-Funktionen gelinkt sind, auch wenn
+ * der Synth-Modus keine Bluetooth-Seite zeigt (BLE-MIDI läuft über die Einstellungen weiter). */
+static volatile unsigned synth_keep_ble;
+static void synth_keep(void)
+{
+    if (!synth_keep_ble) return;
+    struct fm1_ble_device d; struct fm1_bluetooth_status b;
+    (void)fm1_ble_scan(); (void)fm1_ble_connect(0); (void)fm1_ble_disconnect(); (void)fm1_ble_get_device(0, &d);
+    fm1_bluetooth_get_status(&b); (void)fm1_ble_set_role(FM1_BLE_PERIPHERAL); (void)fm1_bluetooth_configure(0);
+}
 static unsigned k_find(const char *title)
 {
     for (unsigned i = 0; i < K_PAGES; ++i) if (!strcmp(k_pages[i].title, title)) return i;
