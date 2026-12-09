@@ -265,6 +265,9 @@ struct voice {
     float da, db, dc, ta, tb, tc, c1, c2, bias;
     /* Steuerrate */
     float dt1, dt2, G, k, Gh, c0g, c1g, c2g, c3g, G4, inv, pe, sh1, amp;
+    /* Filterkoeffizienten gleiten pro Sample zum nächsten Steuerwert: keine Treppen (Zipper) */
+    float dG, dk, d0, d1, d2, d3, dG4, dinv;
+    uint8_t fresh;
     struct wv w1, w2;
 };
 struct lfo { float ph, o, sh; };
@@ -288,7 +291,7 @@ static float fxph, dcx[2], dcy[2];
 enum { DN = 16384 };
 static int16_t dline[DN];
 static unsigned dw, dph;
-static float dcur = 4000.0f, dacc, dlp, dhp, dwow, dyl, dyr, k_bpm = 120.0f;
+static float dcur = 4000.0f, dacc, dlp, dhp, dwow, dyl, dyr, dpl, dpr, k_bpm = 120.0f;
 void kaskade_tempo(unsigned bpm) { if (bpm >= 20 && bpm <= 400) k_bpm = (float)bpm; }
 
 KAI float rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
@@ -298,6 +301,7 @@ static KA KS void start(struct voice *v, unsigned n, float vel, float uo, int tr
 {
     const struct layer_dsp *L = &LD[v->layer];
     if (L->gc >= 1.0f) v->pitch = (float)n; else if (!v->act) v->pitch = (float)last_note;
+    if (!v->act) v->fresh = 1;
     v->tgt = (float)n; v->note = (uint8_t)n; v->uo = uo; v->vel = vel; v->gate = 1; v->held = 0; v->act = 1; v->age = ++k_age;
     if (trig || v->ast == 0 || v->ast == 3) { v->fst = 1; v->ast = 1; }
 }
@@ -448,6 +452,7 @@ static KA float lfo(struct lfo *L, float inc, int w)
 }
 
 /* Steuerrate: Tonhöhen, Filterkoeffizienten, Mischung */
+static float k_ctrl_r = 1.0f / CTRL;
 static KA void voice_control(struct voice *v)
 {
     const struct layer_dsp *L = &LD[v->layer];
@@ -470,8 +475,16 @@ static KA void voice_control(struct voice *v)
     float hz = e2(co); if (hz < 8.0f) hz = 8.0f; else if (hz > 19000.0f) hz = 19000.0f;
     float g = tanp(PI_F * hz / KSR), G = g / (1.0f + g), b = 1.0f - G;
     float k = 4.0f * L->res * 1.02f;
-    v->G = G; v->k = k; v->c0g = G * G * G * b; v->c1g = G * G * b; v->c2g = G * b; v->c3g = b;
-    v->G4 = G * G * G * G; v->inv = 1.0f / (1.0f + k * v->G4);
+    float c0 = G * G * G * b, c1 = G * G * b, c2 = G * b, G4 = G * G * G * G, inv = 1.0f / (1.0f + k * G4);
+    if (v->fresh) {
+        v->fresh = 0;
+        v->G = G; v->k = k; v->c0g = c0; v->c1g = c1; v->c2g = c2; v->c3g = b; v->G4 = G4; v->inv = inv;
+        v->dG = v->dk = v->d0 = v->d1 = v->d2 = v->d3 = v->dG4 = v->dinv = 0;
+    } else {
+        const float r = k_ctrl_r;   /* 1 / Steuerintervall */
+        v->dG = (G - v->G) * r; v->dk = (k - v->k) * r; v->d0 = (c0 - v->c0g) * r; v->d1 = (c1 - v->c1g) * r;
+        v->d2 = (c2 - v->c2g) * r; v->d3 = (b - v->c3g) * r; v->dG4 = (G4 - v->G4) * r; v->dinv = (inv - v->inv) * r;
+    }
     if (L->hcutoct > 0) { float hh = e2(L->hcutoct + 0.5f * ((float)v->note - 60.0f) / 12.0f); if (hh > 19000.0f) hh = 19000.0f; float gh = tanp(PI_F * hh / KSR); v->Gh = gh / (1.0f + gh); }
     else v->Gh = 0;
     v->amp = vf * L->mk * L->gain;
@@ -490,6 +503,8 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
     const float pl = GD.pl[v->idx] * gv, pr = GD.pr[v->idx] * gv;
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
         if ((j & (hq ? CTRL / 2 - 1 : CTRL - 1)) == 0) voice_control(v);
+        v->G += v->dG; v->k += v->dk; v->c0g += v->d0; v->c1g += v->d1; v->c2g += v->d2; v->c3g += v->d3;
+        v->G4 += v->dG4; v->inv += v->dinv;
         /* Hüllkurven */
         if (v->fst == 1) { v->fe += (1.3f - v->fe) * cfa; if (v->fe >= 1.0f) { v->fe = 1.0f; v->fst = 2; } }
         else if (v->fst == 2) v->fe += (fs - v->fe) * cfd;
@@ -573,6 +588,7 @@ KA void kaskade_render_add(int32_t *output)
     const unsigned hq = nact <= 4;
 #endif
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act) {
+        k_ctrl_r = hq ? 2.0f / CTRL : 1.0f / CTRL;
         if (hq) render_voice_q(&V[i], gv, 1); else render_voice_q(&V[i], gv, 0);
         if (V[i].act && V[i].ae > 0.002f) mask |= 1U << i;
     }
@@ -624,6 +640,7 @@ KA void kaskade_render_add(int32_t *output)
                 float rp = (float)dw - dcur - wob; if (rp < 0) rp += DN;
                 unsigned i0 = (unsigned)rp; float f = rp - (float)i0;
                 float a = dline[i0 & (DN - 1)], b = dline[(i0 + 1) & (DN - 1)];
+                dpl = dyl; dpr = dyr;
                 dyl = (a + (b - a) * f) * (1.0f / 16384.0f);
                 unsigned i1 = (i0 + DN - 330U) & (DN - 1);
                 dyr = dline[i1] * (1.0f / 16384.0f);
@@ -634,11 +651,12 @@ KA void kaskade_render_add(int32_t *output)
                 dline[dw] = (int16_t)(in * 16384.0f);
                 dw = (dw + 1U) & (DN - 1); dacc = 0;
             }
-            tl[j] += dyl * mix; tr[j] += dyr * mix;
+            float h = dph ? 1.0f : 0.5f;   /* lineare Interpolation statt Halten */
+            tl[j] += (dpl + (dyl - dpl) * h) * mix; tr[j] += (dpr + (dyr - dpr) * h) * mix;
         }
     }
     /* Lautstärke, DC-Sperre, weiche Begrenzung, Q23 addieren */
-    const float scale = k_muted ? 0.0f : 0.7f * 8388607.0f, vol = GD.volume;
+    const float scale = k_muted ? 0.0f : 0.5f * 8388607.0f, vol = GD.volume;   /* -3 dB Reserve gegenüber früher */
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
         float o[2] = {tl[j], tr[j]};
         for (unsigned c = 0; c < 2; ++c) {
