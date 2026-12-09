@@ -108,7 +108,10 @@ static void edit(int col, int d)
         return;
     }
     if (p == 255) {
-        if (col == 0) { cat += d; if (cat < 0) cat = 0; if (cat >= (int)kaskade_category_count()) cat = (int)kaskade_category_count() - 1; sel = 0; }
+        if (col == 0) {   /* neue Kategorie: ihr erster Klang ist sofort geladen */
+            cat += d; if (cat < 0) cat = 0; if (cat >= (int)kaskade_category_count()) cat = (int)kaskade_category_count() - 1; sel = 0;
+            kaskade_preset_load(kaskade_category_first((unsigned)cat), target);
+        }
         else {
             sel += d; int n = (int)kaskade_category_size((unsigned)cat);
             if (sel < 0) sel = 0; if (sel >= n) sel = n - 1;
@@ -160,7 +163,7 @@ static void tap(int x, int y)
         }
         if (y >= LIST_Y - 2 && y < LIST_Y - 2 + PROG_ROWS * LIST_H) {
             int row = (y - LIST_Y + 2) / LIST_H;
-            if (x < 150) { int c = row + (x >= 84 ? PROG_ROWS : 0); if (c < (int)kaskade_category_count()) { cat = c; sel = 0; } }
+            if (x < 150) { int c = row + (x >= 84 ? PROG_ROWS : 0); if (c < (int)kaskade_category_count()) { cat = c; sel = 0; kaskade_preset_load(kaskade_category_first((unsigned)cat), target); touch(); } }
             else {
                 int n = (int)kaskade_category_size((unsigned)cat), first = sel < 2 ? 0 : sel - 2;
                 if (n > PROG_ROWS && first > n - PROG_ROWS) first = n - PROG_ROWS;

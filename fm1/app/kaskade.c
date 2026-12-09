@@ -288,7 +288,7 @@ static float fxph, dcx[2], dcy[2];
 enum { DN = 16384 };
 static int16_t dline[DN];
 static unsigned dw, dph;
-static float dcur = 4000.0f, dacc, dlp, dyl, dyr, k_bpm = 120.0f;
+static float dcur = 4000.0f, dacc, dlp, dhp, dwow, dyl, dyr, k_bpm = 120.0f;
 void kaskade_tempo(unsigned bpm) { if (bpm >= 20 && bpm <= 400) k_bpm = (float)bpm; }
 
 KAI float rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
@@ -478,7 +478,9 @@ static KA void voice_control(struct voice *v)
 }
 
 static float tl[FM1_BLOCK_FRAMES], tr[FM1_BLOCK_FRAMES];
-static KA void render_voice(struct voice *v, float gv)
+/* hq = 1: Filterkoeffizienten alle 8 statt 16 Samples und weiche tanh-Sättigung im Ladder.
+ * Bis 4 klingende Stimmen rechnet Kaskade so; darüber die sparsame Variante (FM-1-Rechenzeit). */
+KAI void render_voice_q(struct voice *v, float gv, const int hq)
 {
     const struct layer_dsp *L = &LD[v->layer];
     const float cfa = L->cfa, cfd = L->cfd, fs = L->fs, cfr = L->cfr, caa = L->caa, cad = L->cad, as = L->as, car = L->car, gc = L->gc;
@@ -487,7 +489,7 @@ static KA void render_voice(struct voice *v, float gv)
     const float pmo = L->pmo2, bias = 0.02f * L->analog;
     const float pl = GD.pl[v->idx] * gv, pr = GD.pr[v->idx] * gv;
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
-        if ((j & (CTRL - 1)) == 0) voice_control(v);
+        if ((j & (hq ? CTRL / 2 - 1 : CTRL - 1)) == 0) voice_control(v);
         /* Hüllkurven */
         if (v->fst == 1) { v->fe += (1.3f - v->fe) * cfa; if (v->fe >= 1.0f) { v->fe = 1.0f; v->fst = 2; } }
         else if (v->fst == 2) v->fe += (fs - v->fe) * cfd;
@@ -519,9 +521,9 @@ static KA void render_voice(struct voice *v, float gv)
         const float G = v->G;
         float S = v->c0g * v->s0 + v->c1g * v->s1 + v->c2g * v->s2 + v->c3g * v->s3;
         float y4 = (v->G4 * x + S) * v->inv;
-        float u = Tc(x - v->k * y4);
+        float u = hq ? T(x - v->k * y4) : Tc(x - v->k * y4);
         float vv = (u - v->s0) * G, y1 = vv + v->s0; v->s0 = y1 + vv;
-        vv = (Tc(y1) - v->s1) * G; float y2 = vv + v->s1; v->s1 = y2 + vv;
+        vv = ((hq ? T(y1) : Tc(y1)) - v->s1) * G; float y2 = vv + v->s1; v->s1 = y2 + vv;
         vv = (y2 - v->s2) * G; float y3 = vv + v->s2; v->s2 = y3 + vv;
         vv = (y3 - v->s3) * G; y4 = vv + v->s3; v->s3 = y4 + vv;
         float y = (slope == 4 ? y4 : slope == 3 ? y3 : slope == 2 ? y2 : y1) * post;
@@ -563,7 +565,17 @@ KA void kaskade_render_add(int32_t *output)
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) tl[j] = tr[j] = 0.0f;  /* keine libc im Interrupt */
     float gv = GD.mode == KASKADE_UNISON ? 0.14f : GD.mode == KASKADE_MONO ? 0.55f : 0.28f;
     unsigned mask = 0;
-    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act) { render_voice(&V[i], gv); if (V[i].act && V[i].ae > 0.002f) mask |= 1U << i; }
+    unsigned nact = 0;
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) nact += V[i].act;
+#ifdef KASKADE_VIBE
+    const unsigned hq = 1; (void)nact;   /* VIBE FM: genug Rechenzeit, immer die beste Qualität */
+#else
+    const unsigned hq = nact <= 4;
+#endif
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act) {
+        if (hq) render_voice_q(&V[i], gv, 1); else render_voice_q(&V[i], gv, 0);
+        if (V[i].act && V[i].ae > 0.002f) mask |= 1U << i;
+    }
     active_mask = mask;
     /* Bus: Distortion */
     if (GD.dist > 0.002f) {
@@ -607,14 +619,17 @@ KA void kaskade_render_add(int32_t *output)
             if (++dph >= 2) {
                 dph = 0;
                 dcur += (t - dcur) * 0.002f;
-                float rp = (float)dw - dcur; if (rp < 0) rp += DN;
+                dwow += 0.00011f; if (dwow >= 1.0f) dwow -= 1.0f;   /* ~2,4 Hz bei halber Rate */
+                float wob = (dwow < 0.5f ? 4.0f * dwow - 1.0f : 3.0f - 4.0f * dwow) * 3.0f;
+                float rp = (float)dw - dcur - wob; if (rp < 0) rp += DN;
                 unsigned i0 = (unsigned)rp; float f = rp - (float)i0;
                 float a = dline[i0 & (DN - 1)], b = dline[(i0 + 1) & (DN - 1)];
                 dyl = (a + (b - a) * f) * (1.0f / 16384.0f);
                 unsigned i1 = (i0 + DN - 330U) & (DN - 1);
                 dyr = dline[i1] * (1.0f / 16384.0f);
                 dlp += (dyl - dlp) * 0.45f;
-                float in = dacc * 0.25f + dlp * fb;
+                dhp += (dlp - dhp) * 0.012f;          /* Bass aus dem Feedback: kein Matsch */
+                float in = dacc * 0.25f + (dlp - dhp) * fb;
                 in = in > 1.9f ? 1.9f : in < -1.9f ? -1.9f : in;
                 dline[dw] = (int16_t)(in * 16384.0f);
                 dw = (dw + 1U) & (DN - 1); dacc = 0;

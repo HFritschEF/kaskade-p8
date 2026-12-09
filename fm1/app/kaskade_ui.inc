@@ -318,7 +318,10 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
 #endif
         if (p == 252) { groove_tempo_edit(d); continue; }
         if (p == 255) {
-            if (!col) { k_cat = (unsigned)clamp((int)k_cat + d, 0, (int)kaskade_category_count() - 1); k_sel = 0; }
+            if (!col) {   /* neue Kategorie: ihr erster Klang ist sofort geladen */
+                k_cat = (unsigned)clamp((int)k_cat + d, 0, (int)kaskade_category_count() - 1); k_sel = 0;
+                kaskade_preset_load(kaskade_category_first(k_cat), k_target); groove_project_touch();
+            }
             else {
                 k_sel = (unsigned)clamp((int)k_sel + d, 0, (int)kaskade_category_size(k_cat) - 1);
                 kaskade_preset_load(kaskade_category_first(k_cat) + k_sel, k_target);

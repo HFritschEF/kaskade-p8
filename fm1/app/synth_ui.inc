@@ -107,14 +107,19 @@ static void synth_leds(const struct groove_view *v)
     for (unsigned key = 0; key < 27; ++key)
         if (changed & (1U << key)) fm1_led_set(key + 14, (bits >> key) & 1U);
     led_cache = bits;
-    unsigned kp = page == KASKADE ? k_page : ~0U;
-    bits = ((octave < 0) << OCT_DOWN) | ((octave > 0) << OCT_UP)
+    /* Alle belegten Tasten leuchten, damit ihre Beschriftung lesbar ist. Was gerade gilt,
+     * blinkt: die Taste der offenen Seite, ARP wenn an, PLAY im Lauf, SAVE bei Ungespeichertem,
+     * OCT bei Transposition. REC ist nicht belegt und bleibt aus. */
+    unsigned kp = page == KASKADE ? k_page : ~0U, blink = (frame_time / 300U) & 1U;
+    uint32_t active = ((octave < 0) << OCT_DOWN) | ((octave > 0) << OCT_UP)
         | ((kp == 0) << HOME) | ((kp == k_find("MOD FX") || kp == k_find("DELAY")) << FX)
-        | ((kp == k_find("FILTER ENV") || kp == k_find("AMP ENV")) << ENV) | ((kp == k_find("LFO")) << LFO)
-        | ((kp == k_find("OSCILLATORS")) << EDIT) | ((kp == k_find("LADDER FILTER")) << SCL)
+        | ((kp == k_find("FILTER ENV") || kp == k_find("AMP ENV")) << ENV) | ((kp == k_find("LFO") || kp == k_find("POLY MOD")) << LFO)
+        | ((kp == k_find("OSCILLATORS") || kp == k_find("OSC 2 / GLIDE")) << EDIT)
+        | ((kp == k_find("LADDER FILTER") || kp == k_find("FILTER MOD")) << SCL)
         | ((kp == k_find("USER SOUNDS")) << GLO)
-        | ((groove_arp_enabled(track) != 0) << ARP) | ((v->playing != 0) << PLAY)
+        | ((groove_arp_enabled(track) != 0 || page == ARP_EDIT) << ARP) | ((v->playing != 0) << PLAY)
         | ((groove_project_dirty() != 0) << SAVE);
+    bits = (0x3fffU & ~BUTTON(REC)) & ~(blink ? active : 0U);
     changed = bits ^ button_led_cache;
     for (unsigned key = 0; key < 14; ++key)
         if (changed & (1U << key)) fm1_led_set(key, (bits >> key) & 1U);
