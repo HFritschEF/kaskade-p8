@@ -1,26 +1,26 @@
 # Kaskade P8 für den M-VAVE FM-1
 
-Dieser Ordner ist **FM1 Open V14** von M-VAVE (github.com/m-vave/fm1_open), erweitert um die Klangerzeugung von Kaskade P8.
-Alles Bisherige bleibt: 8 Spuren, Sequencer, Arpeggiator, Projekte, MIDI. Neu ist eine siebte Klangquelle **KASKADE**.
+Dieser Ordner ist **FM1 Open V14** von M-VAVE (github.com/m-vave/fm1_open), umgebaut zu einem reinen Synthesizer:
+Der FM-1 ist nur noch **Kaskade P8** (Moog/Prophet-Hybrid, 6 Stimmen, Multi-Modus). Spuren-Übersicht, Step-Sequencer
+und die anderen Klangerzeuger erscheinen nicht mehr (`KASKADE_SYNTH` in `app/kaskade_config.h`; mit 0 entsteht wieder
+die Groovebox mit Kaskade als Quelle).
 
 ## Bedienung
 
-- **Kaskade auf eine Spur legen:** Spur wählen, auf HOME K2 (oder ALGO) drehen, bis die Quelle **KASKADE** erscheint, mit **SAVE** übernehmen. Danach öffnet sich die Kaskade-Seite. Kaskade läuft immer auf genau einer Spur.
-- **EDIT** öffnet die Kaskade-Seiten, **ENV** springt zu den Hüllkurven, **LFO** zum LFO.
-- **Drehgeber PRESETS** blättert durch 13 Seiten: Program, Oszillatoren, Osc 2/Glide, Mixer, Ladder-Filter, Filter-Mod, Filter-Hüllkurve, Amp-Hüllkurve, LFO, Poly Mod, Voice, Output, Mod FX.
-- **K1–K4** ändern die vier Werte der Seite. Bernsteinfarbene Namen gelten für das ganze Instrument.
-- **Seite 1 (Program):** K1 Kategorie, K2 Preset (lädt sofort, Liste darüber), K3 Modus (Poly, Mono, Unison, Multi), K4 Stimmenzahl (4, 5 oder 6).
-- Werte erscheinen als Reglerzahlen (0–127 bzw. 0–100), Auswahl-Parameter mit Namen.
-- **Drehgeber rechts:** Stimme wählen: ALL oder V1–V6. Eine einzelne Stimme schaltet auf **Multi**: Jede Stimme hat dann ihr eigenes Programm, Noten wandern reihum. Ein Preset auf Seite 1 landet in der gewählten Stimme. Die Kästchen V1–V6 zeigen mit grünem Punkt, welche Stimme gerade klingt.
-- Lautstärke der Spur (MIX, HOME-Level) steuert Kaskade. Mute/Solo, Sequencer-Schritte, Step-Recording und Arpeggiator funktionieren wie bei den anderen Quellen.
-- Beim **Speichern eines Projekts** wird der Kaskade-Klang mitgespeichert und beim Laden wiederhergestellt.
+- Einschalten und spielen: Kaskade ist sofort aktiv. **OCT −/+** transponiert.
+- **ALGORITHM** blättert die 15 Seiten, **K1–K4** ändern die vier Werte. Bernsteinfarbene Namen gelten für das ganze Instrument.
+- **PRESETS** blättert durch alle 130 Presets (10 Kategorien), **SELECT** wählt die Stimme (ALL oder V1–V6 = Multi).
+- **HOME** Programmliste (K1 Kategorie, K2 Preset, K3 Modus, K4 Stimmenzahl) · **EDIT** Oszillatoren / Osc 2 ·
+  **SCL** Filter / Filter-Mod · **ENV** Filter- / Amp-Hüllkurve · **LFO** LFO / Poly Mod · **FX** Mod-FX / Delay ·
+  **GLO** eigene Klänge (6 Plätze, Werk-Presets überschreiben)
+- **ARP** Arpeggiator an/aus, halten: Einstellungen (Rate, Richtung, Umfang, Gate, Swing, Hold). **SEQ** Tempo tippen.
+- **SAVE** speichert Klang, Arpeggiator und Tempo dauerhaft („SAVE?“ oben zeigt ungespeicherte Änderungen).
+- **Delay:** eigenes Stereo-Delay in Kaskade, tempo-synchron (1/16 … 1/4), bis 0,74 s. Hall und Delay des FM-1
+  selbst erreichen Kaskade nicht (sie liegen im geschlossenen Teil der Engine).
+- Bei Überlast des Prozessors gibt Kaskade automatisch Stimmen ab („OVERLOAD: KASKADE n VOICES“).
+- HOME + PLAY: alle Noten aus.
 
-14 Presets aus dem Plugin, auf gleiche Lautheit eingemessen – mehr passt nicht in den Programmspeicher:
-- Pad: Warm Pad, Prophet Pad, Glass Pad, Analog Dawn, Cathedral, Ambient Swell
-- Keys: Analog EP, Prophet Keys, Bell Keys, Vibes, Lofi EP
-- Bass: Ladder Bass, Prophet Bass, Sub Thump
-
-Auswahl ändern: `tools/kaskade/keep.txt`, dann `python3 tools/kaskade/gen_presets.py` (Pegel: `tools/kaskade/normalize.sh`). Jedes Preset kostet etwa 40 Bytes; die Firmware hat derzeit 25 Bytes Reserve.
+Presets: alle 130 aus dem Plugin, auf gleiche Lautheit eingemessen (`tools/kaskade/normalize.sh`).
 
 ## Was dafür aus FM1 Open entfernt wurde
 
