@@ -148,6 +148,7 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
     previous_keys = controls->keys;
     blocked_keys &= controls->keys;
     if (pressed || encoder_active(controls->encoders)) notice = NULL;
+    read_encoders(controls, now, 0);   /* Beschleunigung beim schnellen Drehen */
     if (retry_reset) {
         blocked_keys = controls->keys;
         if (!post(0xff, 0, 0, 1)) return 0;

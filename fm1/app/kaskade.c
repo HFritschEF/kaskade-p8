@@ -122,6 +122,76 @@ static KC float v_fxrate(unsigned v) { return 0.05f * kpow(200.0f, (float)v / 12
 static KC float v_glide(unsigned v) { return v ? 0.005f * kpow(600.0f, (float)(v - 1) / 99.0f) : 0.0f; }
 static KC float v_drive(unsigned v) { return kpow(12.0f, (float)v / 100.0f); }
 
+/* ---- Anzeige in echten Einheiten ---------------------------------------------------- */
+static KC char *f_int(char *o, int v, int sign)
+{
+    char t[12]; int n = 0; unsigned u = (unsigned)(v < 0 ? -v : v);
+    if (v < 0) *o++ = '-'; else if (sign && v > 0) *o++ = '+';
+    do { t[n++] = (char)('0' + u % 10U); u /= 10U; } while (u);
+    while (n) *o++ = t[--n];
+    *o = 0; return o;
+}
+/* Festkomma mit d Nachkommastellen (gerundet) */
+static KC void f_fix(char *o, float x, int d, int sign)
+{
+    int m = d == 2 ? 100 : d == 1 ? 10 : 1;
+    int v = (int)(x * (float)m + (x < 0 ? -0.5f : 0.5f));
+    if (v == 0 && x < 0) sign = 0;
+    if (v < 0) { *o++ = '-'; v = -v; } else if (sign && v > 0) *o++ = '+';
+    o = f_int(o, v / m, 0);
+    if (d) { *o++ = '.'; int r = v % m; if (d == 2 && r < 10) *o++ = '0'; f_int(o, r, 0); }
+}
+static KC const char *f_time(char *o, float t)
+{
+    if (t < 0.0095f) { f_fix(o, t * 1000.0f, 1, 0); return "MS"; }
+    if (t < 0.9995f) { f_int(o, (int)(t * 1000.0f + 0.5f), 0); return "MS"; }
+    f_fix(o, t, t < 9.995f ? 2 : 1, 0); return "S";
+}
+static KC const char *f_hz(char *o, float f)
+{
+    if (f < 9.995f) { f_fix(o, f, 2, 0); return "HZ"; }
+    if (f < 99.95f) { f_fix(o, f, 1, 0); return "HZ"; }
+    if (f < 999.5f) { f_int(o, (int)(f + 0.5f), 0); return "HZ"; }
+    f_fix(o, f / 1000.0f, f < 9995.0f ? 2 : 1, 0); return "KHZ";
+}
+/* Wert v des Parameters p (< 64 Ebene, >= 64 global) als Zahl/Name und Einheit */
+KC const char *kaskade_format(unsigned p, unsigned v, char out[12])
+{
+    const fm1_param_t *d = p >= 64 ? kaskade_global_param(p - 64) : kaskade_layer_param(p);
+    out[0] = 0;
+    if (!d) return "";
+    if (d->names) { const char *s = d->names[v <= d->max ? v : 0]; unsigned i = 0; while (s[i] && i < 11) { out[i] = s[i]; ++i; } out[i] = 0; return ""; }
+    if (p >= 64) switch (p - 64) {
+        case KG_UDET: f_int(out, (int)v, 0); return "CT";
+        case KG_FXRATE: return f_hz(out, v_fxrate(v));
+        case KG_VOLUME: f_int(out, (int)((v * 100U + 63U) / 127U), 0); return "%";
+        default: f_int(out, (int)v, 0); return "%";
+    }
+    switch (p) {
+    case KL_O1WAVE: case KL_O2WAVE: {
+        static const char *const w[4] = {"TRI", "SAW", "SQR", "PLS"};
+        const char *s = w[v / 20U > 3 ? 3 : v / 20U]; unsigned i = 0; while (s[i]) { out[i] = s[i]; ++i; }
+        if (v % 20U) { out[i] = 0; f_int(out + i, (int)(v % 20U) * 5, 1); return "%"; }
+        out[i] = 0; return "";
+    }
+    case KL_O2FREQ: f_int(out, (int)v - 7, 1); return "ST";
+    case KL_O2FINE: f_int(out, (int)v - 50, 1); return "CT";
+    case KL_CUT: return f_hz(out, v_cut(v));
+    case KL_HCUT: if (!v) { out[0] = 'O'; out[1] = 'F'; out[2] = 'F'; out[3] = 0; return ""; } return f_hz(out, v_cut(v));
+    case KL_DRIVE: { float db = 20.0f * klog2(v_drive(v)) * 0.30103f; f_fix(out, db, db < 9.95f ? 1 : 0, 1); return "DB"; }
+    case KL_KBD: f_int(out, (int)v * 2, 0); return "%";
+    case KL_FEG: f_fix(out, ((float)v - 60.0f) / 10.0f, 1, 1); return "OCT";
+    case KL_FA: case KL_FD: case KL_FR: case KL_AA: case KL_AD: case KL_AR: return f_time(out, v_time(v));
+    case KL_LRATE: return f_hz(out, v_lrate(v));
+    case KL_LPITCH: { float lp = (float)v / 100.0f; f_fix(out, lp * lp * 12.0f, 1, 0); return "ST"; }
+    case KL_LFILT: f_fix(out, (float)v / 25.0f, 1, 0); return "OCT";
+    case KL_GLIDE: if (!v) { out[0] = 'O'; out[1] = 'F'; out[2] = 'F'; out[3] = 0; return ""; } return f_time(out, v_glide(v));
+    case KL_PMFE: case KL_PMO2: f_int(out, ((int)v - 50) * 2, 1); return "%";
+    case KL_LEVEL: { float db = ((float)v - 48.0f) / 2.0f; f_fix(out, db, db > -9.95f && db < 9.95f ? 1 : 0, 1); return "DB"; }
+    default: f_int(out, (int)v, 0); return "%";
+    }
+}
+
 
 /* ======================================================================
  * Abgeleitete Werte (Control schreibt, Audio liest; float-Wörter sind atomar)

@@ -3,6 +3,7 @@
 #include "fm1_engine_control.h"
 #include "fm1_audio_io.h"
 #include "kaskade.h"
+#include "kaskade_config.h"
 
 static unsigned output_gain;
 static int32_t usb_pcm[FM1_BLOCK_WORDS] __attribute__((aligned(32)));
@@ -25,15 +26,21 @@ FM1_AUDIO_CODE void fm1_output_mix(int32_t *output)
     if (target > 127U) target = 127U;
     int delta = (int)target - (int)output_gain;
     output_gain = (unsigned)((int)output_gain + (delta > 8 ? 8 : delta < -8 ? -8 : delta));
+#if KASKADE_SYNTH
+    /* MASTER mit Lautstärke-Kurve (kubisch, gleichmäßig in dB über den Regelweg) statt linear */
+    unsigned gain = (output_gain * output_gain * output_gain + 8064U) / 16129U;
+#else
+    unsigned gain = output_gain;
+#endif
 
     uint16_t usb_gain[2] = {0, 0};
     int usb_frames = fm1_usb_audio_read(usb_pcm, FM1_BLOCK_FRAMES, usb_gain);
-    unsigned left = ((unsigned)usb_gain[0] * output_gain) >> 7;
-    unsigned right = ((unsigned)usb_gain[1] * output_gain) >> 7;
+    unsigned left = ((unsigned)usb_gain[0] * gain) >> 7;
+    unsigned right = ((unsigned)usb_gain[1] * gain) >> 7;
     /* Accumulate USB before clipping, then add Bluetooth.
      * Discard the block if the USB stream resets. */
     for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) {
-        int64_t value = ((int64_t)output[i] * output_gain) >> 7;
+        int64_t value = ((int64_t)output[i] * gain) >> 7;
         if (usb_frames == FM1_BLOCK_FRAMES)
             value += ((int64_t)usb_pcm[i] * ((i & 1U) ? right : left)) >> 7;
         output[i] = usb_frames == -2 ? 0 : limit(value);
@@ -42,7 +49,7 @@ FM1_AUDIO_CODE void fm1_output_mix(int32_t *output)
         /* output is already clipped to 24 bits. Adding signed 16-bit PCM
          * times at most 254 fits in 25 bits, so this stage needs no int64. */
         for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) {
-            int32_t value = output[i] + (int32_t)bluetooth_pcm[i] * (int32_t)(output_gain * 2U);
+            int32_t value = output[i] + (int32_t)bluetooth_pcm[i] * (int32_t)(gain * 2U);
             output[i] = value > 8388607 ? 8388607 : value < -8388608 ? -8388608 : value;
         }
     }

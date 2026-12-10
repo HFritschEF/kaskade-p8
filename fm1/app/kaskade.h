@@ -81,5 +81,7 @@ int kaskade_user_load(unsigned n);   /* 0 geladen, 1 leer, <0 Fehler */
  * 0 ok, 1 kein Werk-Preset geladen, <0 Fehler */
 int kaskade_factory_store(int layer);
 int kaskade_factory_reset(int layer);
-unsigned kaskade_overload(void);   /* Überlast: Stimmen reduzieren, neue Zahl */
+unsigned kaskade_overload(void);
+/* Anzeige: Wert v von Parameter p (< 64 Ebene, >= 64 global) als Text, gibt die Einheit zurück */
+const char *kaskade_format(unsigned p, unsigned v, char out[12]);   /* Überlast: Stimmen reduzieren, neue Zahl */
 #endif

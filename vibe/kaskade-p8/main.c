@@ -72,8 +72,11 @@ static void value_text(unsigned p, char *out, const char **label, float *frac)
     const fm1_param_t *d = p >= 64 ? kaskade_global_param(p - 64) : kaskade_layer_param(p);
     unsigned v = p >= 64 ? kp->g[p - 64] : kp->l[layer()][p];
     *label = d->name; *frac = d->max ? (float)v / (float)d->max : 0.0f;
-    if (d->names) { const char *s = d->names[v <= d->max ? v : 0]; int i = 0; while (s[i] && i < 11) { out[i] = s[i]; i++; } out[i] = 0; }
-    else vg_itoa((int)v, out);
+    /* echte Einheiten wie auf dem FM-1 (Hz, ms/s, dB, Halbtöne, %) */
+    const char *u = kaskade_format(p, v, out);
+    int n = 0; while (out[n]) n++;
+    int un = 0; while (u[un]) un++;
+    if (*u && n + 1 + un < 12) { out[n++] = ' '; while (*u) out[n++] = *u++; out[n] = 0; }
 }
 static void user_name(char *n) { n[0] = 'u'; n[1] = 's'; n[2] = 'e'; n[3] = 'r'; n[4] = (char)('1' + user); n[5] = 0; }
 static void user_action(int load)

@@ -310,8 +310,9 @@ static void read_encoders(const struct fm1_controls *controls, uint32_t now, uns
     for (unsigned i = 0; i < 7; ++i) {
         int direction = (controls->encoders[i] > 0) - (controls->encoders[i] < 0);
         if (!direction) continue;
-        encoder_speed[i] = direction == encoder_direction[i] && now - encoder_time[i] <= 40U
-            ? (uint8_t)clamp(encoder_speed[i] + 1, 1, 4) : 1;
+        /* Synth-Modus: kräftigere Beschleunigung (Zeiten und Frequenzen brauchen weite Wege) */
+        encoder_speed[i] = direction == encoder_direction[i] && now - encoder_time[i] <= (KASKADE_SYNTH ? 70U : 40U)
+            ? (uint8_t)clamp(encoder_speed[i] + 1, 1, KASKADE_SYNTH ? 8 : 4) : 1;
         encoder_direction[i] = (int8_t)direction;
         encoder_time[i] = now;
     }
