@@ -1364,6 +1364,21 @@ static __attribute__((noinline)) void edit_page_draw(unsigned visible)
 #include "synth_ui.inc"
 static __attribute__((noinline, cold, minsize)) void boot_draw(void)
 {
+#if KASKADE_SYNTH
+    /* Startbild: das Kaskade-Logo – sechs Stufen fallen nacheinander ein, darunter der Name */
+    if (cache->title_cache != 0) {
+        cache->title_cache = 0;
+        k_cheeks(0);
+        text(36, 132, "KASKADE", 4, 0xf79a, BACK);
+        text(102, 168, "P8", 3, 0xf8a3, BACK);
+        text((240 - 6 * (sizeof FM1_RELEASE_VERSION - 1)) / 2, 202, FM1_RELEASE_VERSION, 1, 0x9490, BACK);
+        text(75, 216, "FOR M-VAVE FM-1", 1, 0x9490, BACK);
+    }
+    if (cache->middle_cache == boot_phase) return;
+    cache->middle_cache = boot_phase;
+    k_logo(32, 34, boot_phase);
+    return;
+#endif
     if (cache->title_cache != 0) {
         cache->title_cache = 0;
 #if KASKADE_SYNTH
@@ -1639,7 +1654,7 @@ static void draw(const struct fm1_ble_status *ble)
     unsigned visible = glo_down && glo_used ? MIX : page;
     frame_time = fm1_millis();
     if (boot_active) {
-        boot_phase = (frame_time - boot_started) / 120U;
+        boot_phase = (frame_time - boot_started) / (KASKADE_SYNTH ? 150U : 120U);
         if (boot_phase > 8) boot_phase = 8;
     }
     if (notice && (int32_t)(frame_time - notice_until) >= 0) notice = NULL;
@@ -2701,7 +2716,7 @@ void groove_screen_control(void)
         if (kaskade_track() >= GROOVE_TRACKS) { (void)kaskade_assign(0, 1); if (KASKADE_SYNTH) groove_project_clean(); }
         if (kaskade_track() < GROOVE_TRACKS) { select_track((int)kaskade_track() - (int)track); page = KASKADE; k_page = 0; k_sync_browser(); }
     }
-    if (boot_active && (now - boot_started >= 1200U || controls.buttons || controls.keys ||
+    if (boot_active && (now - boot_started >= (KASKADE_SYNTH ? 2200U : 1200U) || controls.buttons || controls.keys ||
         encoder_active(controls.encoders) || (master_changed && now - boot_started >= 150U))) {
         boot_active = 0;
         input_changed = 1;

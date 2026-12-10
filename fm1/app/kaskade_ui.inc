@@ -106,10 +106,32 @@ static void k_seg7(unsigned x, unsigned y, unsigned d)
 /* Abschnittslinie mit Titel, wie die Felder auf der Frontplatte */
 static void k_section(unsigned y, const char *t)
 {
-    paint_fill(6, y + 3, 228, 1, K_LINE);
+    paint_fill(9, y + 3, 222, 1, K_LINE);
     text(14, y, " ", 1, K_CREAM, BACK);
     text(20, y, t, 1, K_CREAM, BACK);
     text(20 + 6 * (unsigned)strlen(t), y, " ", 1, K_CREAM, BACK);
+}
+/* Holzwangen links und rechts (6 px): Maserung aus drei Tönen, innen eine dunkle Kante */
+static void k_cheeks(unsigned top)
+{
+    for (unsigned y = top; y < 240; y += 2) {
+        unsigned g = (y * 7 / 5 + (y >> 4)) % 9;
+        uint16_t c = g < 2 ? K_WOODD : g < 6 ? K_WOOD : 0x7a84;
+        paint_fill(0, y, 5, 2, c); paint_fill(235, y, 5, 2, c);
+    }
+    paint_fill(5, top, 1, 240 - top, 0x2902); paint_fill(234, top, 1, 240 - top, 0x2902);
+}
+/* Das Kaskade-Logo: sechs Stufen wie ein Wasserfall, von Creme nach Rot.
+ * n = wie viele Stufen schon gezeichnet sind (Startanimation), x/y = obere linke Ecke */
+static void k_logo(unsigned x, unsigned y, unsigned n)
+{
+    static const uint16_t c[6] = {0xf79a, 0xfe8f, 0xfd88, 0xfbc5, 0xf8a3, 0xa8a1};
+    for (unsigned i = 0; i < 6; ++i) {
+        unsigned sx = x + i * 22, sy = y + i * 14;
+        uint16_t col = i < n ? c[i] : BACK;
+        paint_fill(sx, sy, 66, 8, col);                       /* Stufe */
+        if (i < 5) paint_fill(sx + 60, sy + 8, 6, 6, col);    /* Überlauf zur nächsten */
+    }
 }
 static __attribute__((noinline)) void kaskade_draw(void)
 {
@@ -125,13 +147,9 @@ static __attribute__((noinline)) void kaskade_draw(void)
     }
     paint_fill(0, 32, 240, 208, BACK);
     memset(cache->foot_cache, 0xff, sizeof cache->foot_cache);
-    /* Holzwangen */
-    for (unsigned y = 32; y < 240; y += 2) {
-        uint16_t c = (y * 5 / 4) % 7 < 2 ? K_WOODD : K_WOOD;
-        paint_fill(0, y, 3, 2, c); paint_fill(237, y, 3, 2, c);
-    }
-    text(8, 36, "KASKADE", 2, K_CREAM, BACK);
-    text(96, 36, "P8", 2, K_LED, BACK);
+    k_cheeks(32);
+    text(10, 36, "KASKADE", 2, K_CREAM, BACK);
+    text(98, 36, "P8", 2, K_LED, BACK);
     if (!KASKADE_SYNTH) { text(132, 36, "T", 1, K_LINE, BACK); number(138, 36, track + 1, 1, 1, K_CREAM, BACK); }
     /* Seite x von 15 (ALGORITHM blättert) */
     text(132, 36, "PAGE", 1, K_LINE, BACK);
@@ -143,14 +161,14 @@ static __attribute__((noinline)) void kaskade_draw(void)
     if (k_page) k_section(62, k_pages[k_page].title);
     else {   /* Programmliste: Kategorie groß */
         const char *cn = kaskade_category_name(k_cat);
-        text(8, 60, cn, 2, K_CREAM, BACK);
-        paint_fill(14 + 12 * (unsigned)strlen(cn), 67, 220 - 12 * (unsigned)strlen(cn), 1, K_LINE);
+        text(10, 60, cn, 2, K_CREAM, BACK);
+        paint_fill(16 + 12 * (unsigned)strlen(cn), 67, 215 - 12 * (unsigned)strlen(cn), 1, K_LINE);
     }
 #if KASKADE_HAS_MULTI
     /* Stimmen-LEDs: leuchtet = klingt, Rahmen = Bearbeitungsziel */
     unsigned nv = (unsigned)k_voices(kp);
     for (unsigned i = 0; i < 7; ++i) {
-        unsigned x = 10 + i * 32, y = k_page ? 74 : 82, sel = (int)i - 1 == k_target;
+        unsigned x = 13 + i * 31, y = k_page ? 74 : 82, sel = (int)i - 1 == k_target;
         unsigned avail = !i || (i <= nv && (multi || i == 1));
         if (sel || (!i && k_target < 0)) frame(x - 3, y - 3, 28, 14, K_CREAM);
         if (!i) { text(x + 2, y, "ALL", 1, K_CREAM, BACK); continue; }
@@ -165,9 +183,9 @@ static __attribute__((noinline)) void kaskade_draw(void)
         for (unsigned r = 0; r < 5 && first + r < n; ++r) {
             unsigned i = kaskade_category_first(k_cat) + first + r, y = 100 + r * 20, at = first + r == k_sel;
             uint16_t bg = at ? K_SEL : BACK;
-            paint_fill(6, y - 1, 228, 19, bg);
-            number(10, y + 5, first + r + 1, 2, 1, K_LED, bg);
-            text(30, y + 1, kaskade_preset_name(i), 2, at ? K_CREAM : K_LINE, bg);   /* große Schrift */
+            paint_fill(8, y - 1, 224, 19, bg);
+            number(12, y + 5, first + r + 1, 2, 1, K_LED, bg);
+            text(32, y + 1, kaskade_preset_name(i), 2, at ? K_CREAM : K_LINE, bg);   /* große Schrift */
         }
     } else if (k_pages[k_page].p[0] != 253) {
         /* Vier Drehknöpfe mit Zeiger, Name darunter, Wert in Rot */
@@ -253,7 +271,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
                 line(x2, sy, x3, sy, K_LED); line(x3, sy, x3 + v[3] * 50 / 127, 200, K_LED);
             }
         } else
-        text(8, 190, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = WHOLE SOUND", 1, K_LINE, BACK);
+        text(10, 190, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = WHOLE SOUND", 1, K_LINE, BACK);
     } else {
         text(14, 96, "SLOT", 1, K_LINE, BACK);
         k_seg7(48, 92, k_user + 1);
@@ -267,9 +285,9 @@ static __attribute__((noinline)) void kaskade_draw(void)
     if (k_page == 0) {
         /* Modus und Stimmen klein, darunter die Belegung der Regler */
         static const char *const mn[4] = {"POLY", "MONO", "UNISON", "MULTI"};
-        text(8, 206, "MODE", 1, K_LINE, BACK); text(38, 206, mn[kp->g[KG_MODE] & 3], 1, K_LED, BACK);
-        text(98, 206, "VOICES", 1, K_LINE, BACK); number(140, 206, 4 + kp->g[KG_MVOICES], 1, 1, K_LED, BACK);
-        text(8, 218, "K1 CAT  K2 PRESET  K3 MODE  K4 VOICES", 1, K_LINE, BACK);
+        text(10, 206, "MODE", 1, K_LINE, BACK); text(40, 206, mn[kp->g[KG_MODE] & 3], 1, K_LED, BACK);
+        text(100, 206, "VOICES", 1, K_LINE, BACK); number(142, 206, 4 + kp->g[KG_MVOICES], 1, 1, K_LED, BACK);
+        text(10, 218, "K1 CAT  K2 PRESET  K3 MODE  K4 VOICES", 1, K_LINE, BACK);
     }
     if (k_pages[k_page].p[0] == 253)
         for (unsigned col = 0; col < 4; ++col) {
@@ -278,7 +296,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
             if (k_unit[0] && strlen(value) + strlen(k_unit) < 10) strcat(value, k_unit);
             knob(col, label, value, K_LED);
         }
-    text(6, 231, notice ? notice : KASKADE_SYNTH ? "ALGO PAGE SEL VOICE PRESETS SOUND" : "ALGORITHM PAGE  PRESETS VOICE", 1, notice ? AMBER : K_LINE, BACK);
+    text(10, 231, notice ? notice : KASKADE_SYNTH ? "ALGO PAGE SEL VOICE PRESETS SOUND" : "ALGORITHM PAGE  PRESETS VOICE", 1, notice ? AMBER : K_LINE, BACK);
 }
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)

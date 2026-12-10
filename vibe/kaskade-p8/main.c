@@ -298,7 +298,21 @@ void vibe_on_draw(uint16_t *fb)
     /* Holzwangen */
     for (int y = 0; y < 320; y += 3) {
         uint32_t c = (y * 7 / 5) % 9 < 3 ? 0x4a2a14 : (y % 11 < 2 ? 0x7a4626 : 0x6a3c1e);
-        vg_rect(0, y, 10, 3, c); vg_rect(470, y, 10, 3, c);
+        vg_rect(0, y, 13, 3, c); vg_rect(467, y, 13, 3, c);
+    }
+    vg_rect(13, 0, 2, 320, 0x2a1408); vg_rect(465, 0, 2, 320, 0x2a1408);
+    /* Startbild mit Logo: die ersten 1,8 s */
+    if (vibe_frames() < 86400) {
+        static const uint32_t lc[6] = {0xf4f0d4, 0xffd07a, 0xffb040, 0xff7a28, 0xff1818, 0xa81408};
+        unsigned n = vibe_frames() / 9600;
+        for (unsigned i = 0; i < 6 && i < n; ++i) {
+            int x = 116 + (int)i * 34, y = 34 + (int)i * 22;
+            vg_rect(x, y, 102, 12, lc[i]);
+            if (i < 5) vg_rect(x + 92, y + 12, 10, 10, lc[i]);
+        }
+        vg_text("KASKADE P8", 240, 196, VG_BIG, C_CREAM, VG_CENTER);
+        vg_text("FOR VIBE FM", 240, 246, VG_SMALL, C_LINE, VG_CENTER);
+        return;
     }
     int tw = vg_text("KASKADE", 22, 8, VG_BIG, C_CREAM, VG_LEFT);
     vg_text("P8", 30 + tw, 8, VG_BIG, C_LED, VG_LEFT);

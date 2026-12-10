@@ -11,7 +11,9 @@
  *   GLO           eigene Klänge (USER)     SEQ  Tempo tippen
  *   ARP           Arpeggiator an/aus, halten: Einstellungen
  *   SAVE          Klang, Arpeggiator und Tempo dauerhaft speichern
- *   PLAY          Takt starten/stoppen (für Arpeggiator mit MIDI-Clock) */
+ *   PLAY          Takt starten/stoppen (für Arpeggiator mit MIDI-Clock)
+ *   HOME + REC    2 s halten: Bildschirm und alle Lichter aus (Kaskade spielt weiter),
+ *                 nochmal 2 s: wieder an. Im Dunkeln wirken nur Tasten und MASTER. */
 #if KASKADE_SYNTH
 static void boot_draw(void);
 static int release_keys(void);
@@ -71,15 +73,12 @@ static __attribute__((noinline)) void synth_arp_draw(void)
     }
     paint_fill(0, 32, 240, 208, BACK);
     memset(cache->foot_cache, 0xff, sizeof cache->foot_cache);
-    for (unsigned y = 32; y < 240; y += 2) {
-        uint16_t c = (y * 5 / 4) % 7 < 2 ? K_WOODD : K_WOOD;
-        paint_fill(0, y, 3, 2, c); paint_fill(237, y, 3, 2, c);
-    }
-    text(8, 40, "ARPEGGIATOR", 2, K_CREAM, BACK);
+    k_cheeks(32);
+    text(10, 40, "ARPEGGIATOR", 2, K_CREAM, BACK);
     k_section(62, arp_page ? "SWING / HOLD" : "NOTES");
-    text(8, 84, !groove_arp_enabled(track) ? "OFF - TAP ARP TO ENABLE" : groove_arp_setting(track, 5) ? "ON - HOLD LATCHES YOUR CHORD" : "ON - HOLD KEYS TO PLAY", 1, K_CREAM, BACK);
-    text(8, 104, "RATE FOLLOWS BPM / MIDI CLOCK", 1, K_LINE, BACK);
-    text(8, 120, "SEQ TAP TEMPO  FX DELAY", 1, K_LINE, BACK);
+    text(10, 84, !groove_arp_enabled(track) ? "OFF - TAP ARP TO ENABLE" : groove_arp_setting(track, 5) ? "ON - HOLD LATCHES YOUR CHORD" : "ON - HOLD KEYS TO PLAY", 1, K_CREAM, BACK);
+    text(10, 104, "RATE FOLLOWS BPM / MIDI CLOCK", 1, K_LINE, BACK);
+    text(10, 120, "SEQ TAP TEMPO  FX DELAY", 1, K_LINE, BACK);
     static const char *const rates[] = {"1/4", "1/8", "1/16", "1/32"};
     static const char *const modes[] = {"UP", "DOWN", "UP-DN", "RANDOM"};
     char a[12], b[12];
@@ -96,7 +95,7 @@ static __attribute__((noinline)) void synth_arp_draw(void)
         knob(1, "HOLD", groove_arp_setting(track, 5) ? "ON" : "OFF", K_LED);
         knob(2, "", "", K_LED); knob(3, "", "", K_LED);
     }
-    text(6, 231, notice ? notice : "ALGO PAGE  ARP ON/OFF  HOME BACK", 1, notice ? AMBER : K_LINE, BACK);
+    text(10, 231, notice ? notice : "ALGO PAGE  ARP ON/OFF  HOME BACK", 1, notice ? AMBER : K_LINE, BACK);
 }
 static void synth_leds(const struct groove_view *v)
 {
@@ -125,8 +124,21 @@ static void synth_leds(const struct groove_view *v)
         if (changed & (1U << key)) fm1_led_set(key, (bits >> key) & 1U);
     button_led_cache = (uint16_t)bits;
 }
+static unsigned synth_dark;   /* Bildschirm und Lichter aus */
 static void synth_body(void)
 {
+    if (synth_dark) {
+        /* einmal schwarz malen und jedes Licht ausschalten */
+        if (cache->shown_page != 0xd0) {
+            cache->shown_page = 0xd0;
+            paint_fill(0, 0, 240, 240, 0);
+            if (!paint_rendering) {
+                for (unsigned k = 0; k < 41; ++k) fm1_led_set(k, 0);
+                led_cache = 0; button_led_cache = 0;
+            }
+        }
+        return;
+    }
     unsigned visible = boot_active ? STARTUP : page;
     if (visible != cache->shown_page) {
         cache->shown_page = visible;
@@ -157,6 +169,19 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
     }
     if (kaskade_track() < GROOVE_TRACKS) track = kaskade_track();
     if (page != KASKADE && page != ARP_EDIT) page = KASKADE;
+    /* HOME + REC 2 s halten: dunkel schalten bzw. wieder hell (REC ist sonst unbelegt) */
+    {
+        static uint32_t dark_ms; static unsigned dark_done;
+        const uint32_t both = BUTTON(HOME) | BUTTON(REC);
+        if ((controls->buttons & both) == both) {
+            if (!dark_ms) dark_ms = now | 1U;
+            else if (!dark_done && now - dark_ms >= 2000U) {
+                dark_done = 1; synth_dark = !synth_dark;
+                cache->shown_page = ~0U; notice = NULL;
+            }
+        } else { dark_ms = 0; dark_done = 0; }
+    }
+    if (synth_dark) goto play;   /* im Dunkeln: nur spielen */
     /* Notaus wie überall: HOME + PLAY */
     if ((controls->buttons & (BUTTON(HOME) | BUTTON(PLAY))) == (BUTTON(HOME) | BUTTON(PLAY)) &&
         (pressed & (BUTTON(HOME) | BUTTON(PLAY)))) {
@@ -202,6 +227,7 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
         if (!post(view.playing ? 0xfc : 0xfa, 0, 0, 1)) return 0;
     }
     /* Tasten spielen Kaskade */
+play:;
     uint32_t keys = controls->keys & ~blocked_keys;
     for (unsigned key = 0; key < 27; ++key) {
         unsigned note = groove_key_note(track, key, octave);
