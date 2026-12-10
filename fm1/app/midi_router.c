@@ -338,6 +338,11 @@ void fm1_app_midi_received(unsigned source, const uint8_t *m, size_t n)
     if (kt < GROOVE_TRACKS && m[0] >= 0x80 && m[0] < 0xf0 && (m[0] & 15U) == groove_midi_input_channel(kt) &&
         groove_track_role(kt) != GROOVE_TRACK_OFF && !(((m[0] & 0xe0U) == 0x80U) && groove_arp_enabled(kt)))
         kaskade_post(1, m, n);
+#if KASKADE_SYNTH
+    /* Phrasen-Recorder: Noten auf dem Kaskade-Kanal mitschreiben (auch mit Arpeggiator) */
+    if (kt < GROOVE_TRACKS && (m[0] & 0xe0U) == 0x80U && n == 3 && (m[0] & 15U) == groove_midi_input_channel(kt))
+        synth_loop_midi(m[0], m[1], m[2]);
+#endif
     if (m[0] == 0xff) enqueue(2, 0, (config.flags | config.thru) & 7U, 0xff, 0, 0);
     if (((config.thru >> 3) & 3U) == source && m[0] != 0xff && (m[0] < 0xf0 || clock)) {
         unsigned ports = config.thru & 7U & ~(1U << source) & fm1_midi_output_ports();

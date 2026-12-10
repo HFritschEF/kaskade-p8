@@ -38,6 +38,7 @@ struct kaskade_patch {
 
 /* ---- Steuerung (Control-Task) ---- */
 void kaskade_init(void);
+void synth_loop_midi(uint8_t status, uint8_t note, uint8_t vel);   /* Synth-Modus: Phrasen-Recorder */
 const fm1_param_t *kaskade_layer_param(unsigned p);
 const fm1_param_t *kaskade_global_param(unsigned p);
 const struct kaskade_patch *kaskade_patch_get(void);

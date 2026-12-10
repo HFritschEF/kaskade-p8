@@ -46,3 +46,11 @@ Wegen der Rechenleistung: höchstens 6 Stimmen, kein Oversampling, einfacheres L
 
 GitHub Actions (`.github/workflows/fm1-firmware.yml`) baut unter Windows mit der JieLi-Toolchain 2.5.3 (aus dem Installer entpackt) und liefert als Artefakt „Kaskade-FM1-Firmware“ die `FM1-Official-Open-Source.html` (Workbench mit Firmware, Simulator und Original-Firmware V15) sowie die `.fwsc`.
 Browser-Simulator unter Linux/Mac: `FM1_WASI_SDK=/pfad/wasi-sdk-27 tools/kaskade/build-web-linux.sh` → `build/preview/index.html`.
+
+### Phrasen-Recorder (Synth-Modus)
+- **REC tippen:** bereit, die erste gespielte Note startet die Aufnahme.
+- **REC nochmal tippen:** die Schleife läuft; ihre Länge wird auf ganze Schläge gerundet und folgt dem Tempo.
+- **REC tippen, während sie läuft:** Overdub an/aus (dazuspielen).
+- **PLAY:** Schleife anhalten / von vorn starten. **REC 1 s halten:** Schleife löschen.
+- Aufgenommen werden die Tasten und MIDI-Noten auf dem Kaskade-Kanal (mit Anschlag), höchstens 640 Ereignisse.
+  Die Schleife liegt nur im Arbeitsspeicher und wird nicht mit SAVE gespeichert.
