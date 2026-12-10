@@ -354,11 +354,7 @@ static uint32_t k_age, rng;
 static unsigned rr;
 #endif
 /* Höchstzahl gleichzeitiger Stimmen: der FM-1 schafft 6 Stimmen mit langem Ausklang nicht sicher */
-#ifdef KASKADE_VIBE
-#define K_CAP0 KASKADE_VOICES
-#else
-#define K_CAP0 5
-#endif
+#define K_CAP0 KASKADE_VOICES   /* 6; bei Überlast gibt Kaskade selbst Stimmen ab */
 static unsigned sus, last_note, k_cap = K_CAP0;
 static float bend_v, mw;
 static volatile unsigned active_mask;

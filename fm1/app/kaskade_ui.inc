@@ -133,17 +133,24 @@ static __attribute__((noinline)) void kaskade_draw(void)
     text(8, 36, "KASKADE", 2, K_CREAM, BACK);
     text(96, 36, "P8", 2, K_LED, BACK);
     if (!KASKADE_SYNTH) { text(132, 36, "T", 1, K_LINE, BACK); number(138, 36, track + 1, 1, 1, K_CREAM, BACK); }
+    /* Seite x von 15 (ALGORITHM blättert) */
+    text(132, 36, "PAGE", 1, K_LINE, BACK);
     number(132, 46, k_page + 1, 2, 1, K_LINE, BACK); text(144, 46, "/", 1, K_LINE, BACK); number(150, 46, K_PAGES, 2, 1, K_LINE, BACK);
     /* Programmanzeige: Werk-Preset der gewählten Stimme */
     unsigned pi = kp->layer_preset[k_layer()], pn = pi < kaskade_preset_count() ? pi - kaskade_category_first(kaskade_preset_category(pi)) + 1 : 0;
     paint_fill(190, 34, 44, 24, K_SEL);
     k_seg7(198, 36, pn / 10); k_seg7(214, 36, pn);
-    k_section(62, k_page ? k_pages[k_page].title : kaskade_category_name(k_cat));   /* Programmliste: Kategorie */
+    if (k_page) k_section(62, k_pages[k_page].title);
+    else {   /* Programmliste: Kategorie groß */
+        const char *cn = kaskade_category_name(k_cat);
+        text(8, 60, cn, 2, K_CREAM, BACK);
+        paint_fill(14 + 12 * (unsigned)strlen(cn), 67, 220 - 12 * (unsigned)strlen(cn), 1, K_LINE);
+    }
 #if KASKADE_HAS_MULTI
     /* Stimmen-LEDs: leuchtet = klingt, Rahmen = Bearbeitungsziel */
     unsigned nv = (unsigned)k_voices(kp);
     for (unsigned i = 0; i < 7; ++i) {
-        unsigned x = 10 + i * 32, y = 74, sel = (int)i - 1 == k_target;
+        unsigned x = 10 + i * 32, y = k_page ? 74 : 82, sel = (int)i - 1 == k_target;
         unsigned avail = !i || (i <= nv && (multi || i == 1));
         if (sel || (!i && k_target < 0)) frame(x - 3, y - 3, 28, 14, K_CREAM);
         if (!i) { text(x + 2, y, "ALL", 1, K_CREAM, BACK); continue; }
@@ -156,7 +163,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
         unsigned n = kaskade_category_size(k_cat), first = k_sel < 2 ? 0 : k_sel - 2;
         if (n > 5 && first > n - 5) first = n - 5;
         for (unsigned r = 0; r < 5 && first + r < n; ++r) {
-            unsigned i = kaskade_category_first(k_cat) + first + r, y = 92 + r * 20, at = first + r == k_sel;
+            unsigned i = kaskade_category_first(k_cat) + first + r, y = 100 + r * 20, at = first + r == k_sel;
             uint16_t bg = at ? K_SEL : BACK;
             paint_fill(6, y - 1, 228, 19, bg);
             number(10, y + 5, first + r + 1, 2, 1, K_LED, bg);
@@ -257,7 +264,14 @@ static __attribute__((noinline)) void kaskade_draw(void)
         text(14, 176, "K4 LEFT = ORIGINAL PRESET", 1, K_LINE, BACK);
     }
     /* Untere Wertezeile nur, wo keine Drehknöpfe gezeichnet sind (Programmliste, USER) */
-    if (k_page == 0 || k_pages[k_page].p[0] == 253)
+    if (k_page == 0) {
+        /* Modus und Stimmen klein, darunter die Belegung der Regler */
+        static const char *const mn[4] = {"POLY", "MONO", "UNISON", "MULTI"};
+        text(8, 206, "MODE", 1, K_LINE, BACK); text(38, 206, mn[kp->g[KG_MODE] & 3], 1, K_LED, BACK);
+        text(98, 206, "VOICES", 1, K_LINE, BACK); number(140, 206, 4 + kp->g[KG_MVOICES], 1, 1, K_LED, BACK);
+        text(8, 218, "K1 CAT  K2 PRESET  K3 MODE  K4 VOICES", 1, K_LINE, BACK);
+    }
+    if (k_pages[k_page].p[0] == 253)
         for (unsigned col = 0; col < 4; ++col) {
             const char *label; char value[12];
             k_value(col, &label, value);
