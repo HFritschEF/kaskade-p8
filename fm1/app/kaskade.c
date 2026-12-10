@@ -542,14 +542,15 @@ static KA void voice_control(struct voice *v)
     const float lp = lP[l] + lPd[l] * k_frac, lf = lF[l] + lFd[l] * k_frac, lw = lW[l] + lWd[l] * k_frac;
     float nb = v->pitch + v->uo + bend_v * GD.bend + lp - 69.0f;
     int fA = L->pmfreq && L->sync < 0.5f, fB = L->pmfreq && L->sync >= 0.5f;
-    float dt1 = 440.0f * e2((nb + L->oct1 + (v->c1 + v->da * 0.12f) * an) / 12.0f + (fA ? pe * 5.0f : 0)) / KSR;
-    float dt2 = 440.0f * e2((nb + L->oct2 + L->semi2 + (v->c2 + v->db * 0.12f) * an) / 12.0f + (fB ? pe * 5.0f : 0)) / KSR;
+    /* langsame Drift: bei 100 % höchstens ±3 Cent */
+    float dt1 = 440.0f * e2((nb + L->oct1 + (v->c1 + v->da * 0.03f) * an) / 12.0f + (fA ? pe * 5.0f : 0)) / KSR;
+    float dt2 = 440.0f * e2((nb + L->oct2 + L->semi2 + (v->c2 + v->db * 0.03f) * an) / 12.0f + (fB ? pe * 5.0f : 0)) / KSR;
     v->dt1 = dt1 > 0.45f ? 0.45f : dt1; v->dt2 = dt2 > 0.45f ? 0.45f : dt2;
     float sh1 = L->w1 + lw + (L->pmshape ? pe * 1.5f : 0); v->sh1 = sh1;
     weights(sh1, &v->w1); weights(L->w2 + lw, &v->w2);
     float rc = L->res > 0.75f ? (L->res - 0.75f) * 0.2f : 0;
     float co = L->cutoct + rc + L->kbd * ((float)v->note - 60.0f) / 12.0f + L->feg * v->fe * vf + lf
-             + (v->dc * 0.12f) * an + (L->pmlpf ? pe * 5.0f : 0);
+             + (v->dc * 0.06f) * an + (L->pmlpf ? pe * 5.0f : 0);
     float hz = e2(co); if (hz < 8.0f) hz = 8.0f; else if (hz > 19000.0f) hz = 19000.0f;
     float g = tanp(PI_F * hz / KSR), G = g / (1.0f + g), b = 1.0f - G;
     float k = 4.0f * L->res * 1.02f;
@@ -760,11 +761,16 @@ KA void kaskade_render_add(int32_t *output)
 }
 unsigned kaskade_active_mask(void) { return active_mask; }
 /* Bei Überlast des Audio-Interrupts: eine Stimme weniger (mindestens 2); gibt die neue Zahl zurück */
+static unsigned k_ovl_cap = K_CAP0;
 KC unsigned kaskade_overload(void)
 {
-    static unsigned cap = K_CAP0;
-    if (cap > 2) { --cap; lane_post(3U << 24 | cap); }
-    return cap;
+    if (k_ovl_cap > 2) { --k_ovl_cap; lane_post(3U << 24 | k_ovl_cap); }
+    return k_ovl_cap;
+}
+/* Neuer Klang: die Überlast-Grenze gilt wieder von vorn (6 Stimmen), bis es erneut zu viel wird */
+static KC void k_cap_reset(void)
+{
+    if (k_ovl_cap != K_CAP0) { k_ovl_cap = K_CAP0; lane_post(3U << 24 | K_CAP0); }
 }
 
 /* ======================================================================
@@ -791,7 +797,8 @@ KC void kaskade_init(void)
     rng = 0x9e3779b9U; last_note = 60;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
         V[i].idx = (uint8_t)i;
-        V[i].c1 = rnd() * 0.5f; V[i].c2 = rnd() * 0.5f; V[i].bias = rnd() * 0.02f;
+        /* „Analog“: feste Verstimmung je Stimme, bei 100 % höchstens ±8 Cent (vorher ±50 Cent – zu viel) */
+        V[i].c1 = rnd() * 0.08f; V[i].c2 = rnd() * 0.08f; V[i].bias = rnd() * 0.02f;
     }
     defaults(&patch);
     kaskade_preset_load(0, -1);
@@ -800,6 +807,7 @@ const struct kaskade_patch *kaskade_patch_get(void) { return &patch; }
 static KC void derive_all(void) { derive_global(); for (unsigned l = 0; l < KASKADE_LAYERS; ++l) derive_layer(l); }
 KC void kaskade_patch_set(const struct kaskade_patch *p)
 {
+    k_cap_reset();
     struct kaskade_patch c = *p;
     for (unsigned i = 0; i < KG_COUNT; ++i) if (c.g[i] > global_params[i].max) c.g[i] = global_params[i].def;
     for (unsigned l = 0; l < KASKADE_LAYERS; ++l)
@@ -870,9 +878,11 @@ KC unsigned kaskade_preset_category(unsigned i)
     return 0;
 }
 static void kp_override(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT]);
+static void k_cap_reset(void);
 KC void kaskade_preset_load(unsigned i, int layer)
 {
     if (i >= KP_COUNT) return;
+    k_cap_reset();
     struct { uint8_t g[KG_COUNT], l[KL_COUNT]; char name[12]; } pr;
     kp_unpack(i, pr.g, pr.l, pr.name);
     kp_override(i, pr.g, pr.l);   /* überschriebenes Werk-Preset? */
