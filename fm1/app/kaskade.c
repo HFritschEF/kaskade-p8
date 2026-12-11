@@ -468,6 +468,38 @@ KA void kaskade_note(unsigned note, unsigned velocity)
     if (note > 127) return;
     if (velocity) note_on(note, (float)velocity / 127.0f); else note_off(note);
 }
+/* Arpeggiator-Rhythmus: jeder Arp-Anschlag ist ein Schritt; ist der Schritt aus, bleibt
+ * die Note stumm (auch ihr Loslassen). Die Notenfolge des Arpeggiators läuft dabei weiter. */
+static uint32_t k_blocks, ar_last;
+static volatile unsigned ar_restart;
+static unsigned ar_pos, ar_shown;
+static uint32_t ar_mute[4];
+KA void kaskade_arp_note(unsigned note, unsigned velocity)
+{
+    if (note > 127) return;
+    uint32_t bit = 1U << (note & 31U);
+    if (!velocity) {
+        if (ar_mute[note >> 5] & bit) { ar_mute[note >> 5] &= ~bit; return; }
+        note_off(note); return;
+    }
+    unsigned len = patch.arp_len >= 1 && patch.arp_len <= 8 ? patch.arp_len : 8;
+    /* neu anfangen: auf Wunsch (erste Taste) oder nach über 2 s Stille */
+    if (ar_restart || k_blocks - ar_last > (uint32_t)(2.0f * KSR / FM1_BLOCK_FRAMES)) { ar_restart = 0; ar_pos = 0; }
+    ar_last = k_blocks;
+    if (ar_pos >= len) ar_pos = 0;
+    unsigned on = (patch.arp_steps >> ar_pos) & 1U;
+    ar_shown = ar_pos; ar_pos = ar_pos + 1U >= len ? 0 : ar_pos + 1U;
+    if (!on) { ar_mute[note >> 5] |= bit; return; }
+    ar_mute[note >> 5] &= ~bit;
+    note_on(note, (float)velocity / 127.0f);
+}
+void kaskade_arp_rhythm(unsigned len, unsigned steps)
+{
+    if (len < 1 || len > 8) return;
+    patch.arp_len = (uint8_t)len; patch.arp_steps = (uint8_t)(steps & 0xffU);
+}
+void kaskade_arp_restart(void) { ar_restart = 1; }
+unsigned kaskade_arp_position(void) { return ar_shown; }
 
 /* Ereignisse aus dem Control-/Routing-Task (eine Quelle schreibt je Ring) */
 enum { QN = 64 };
@@ -637,6 +669,7 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
 
 KA void kaskade_render_add(int32_t *output)
 {
+    ++k_blocks;
     /* Ereignisse übernehmen */
     for (unsigned lane = 0; lane < 2; ++lane) {
         struct ring *q = &rings[lane];
@@ -809,6 +842,7 @@ static KC void defaults(struct kaskade_patch *p)
         p->layer_preset[l] = 255;
     }
     memcpy(p->name, "INIT        ", 12);
+    p->arp_len = 8; p->arp_steps = 0xff;
 }
 KC void kaskade_init(void)
 {
@@ -831,6 +865,7 @@ KC void kaskade_patch_set(const struct kaskade_patch *p)
     for (unsigned i = 0; i < KG_COUNT; ++i) if (c.g[i] > global_params[i].max) c.g[i] = global_params[i].def;
     for (unsigned l = 0; l < KASKADE_LAYERS; ++l)
         for (unsigned i = 0; i < KL_COUNT; ++i) if (c.l[l][i] > layer_params[i].max) c.l[l][i] = layer_params[i].def;
+    if (c.arp_len < 1 || c.arp_len > 8 || !c.arp_steps) { c.arp_len = 8; c.arp_steps = 0xff; }   /* alter Speicherstand */
     unsigned mode_change = c.g[KG_MODE] != patch.g[KG_MODE];
     patch = c;
     derive_all();
@@ -954,7 +989,7 @@ static void kf_name(char n[5], unsigned i) { n[0] = 'f'; n[1] = (char)('0' + i /
 static void kp_override(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT])
 {
     struct kaskade_patch o; char n[5]; kf_name(n, i);
-    if (vibe_store_read(n, &o, sizeof o) != (int)sizeof o) return;
+    if (vibe_store_read(n, &o, sizeof o) < (int)sizeof o - 2) return;   /* auch ohne Arp-Rhythmus (älter) */
     memcpy(g, o.g, KG_COUNT); memcpy(l, o.l[0], KL_COUNT);
 }
 int kaskade_factory_store(int layer)
@@ -980,6 +1015,8 @@ void kaskade_set_rate(float sr) { k_sr = sr; derive_all(); }
 enum { KS_MAGIC = 0x314b534bU, KS_PER_SECTOR = 8 };
 struct ks_record { uint32_t magic; uint8_t slot, track, version, pad; struct kaskade_patch patch; uint32_t crc; };
 _Static_assert(sizeof(struct ks_record) * KS_PER_SECTOR <= FM1_FLASH_SECTOR_BYTES, "kaskade sector");
+/* Die zwei Arp-Rhythmus-Bytes liegen in den früheren Füllbytes: alte Einträge bleiben lesbar */
+_Static_assert(offsetof(struct ks_record, crc) == ((8 + sizeof(struct kaskade_patch) - 2 + 3) & ~3U), "ks_record layout");
 _Static_assert(GROOVE_PROJECT_SLOTS + KASKADE_USER_SLOTS <= 3 * KS_PER_SECTOR, "kaskade user slots");
 static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 

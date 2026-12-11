@@ -60,7 +60,7 @@ void vibe_on_init(float sample_rate)
     kaskade_set_rate(sample_rate);
     kaskade_track_set(0);
     struct kaskade_patch p;
-    if (vibe_store_read("patch", &p, sizeof p) == (int)sizeof p) kaskade_patch_set(&p);
+    p.arp_len = 0; if (vibe_store_read("patch", &p, sizeof p) >= (int)sizeof p - 2) kaskade_patch_set(&p);
     vibe_notes(VIBE_NOTES);
     for (int i = 0; i < 6; i++) vibe_label(VB_F1 + i, FNAME[i]);
     sync_browser();
@@ -85,7 +85,8 @@ static void user_action(int load)
     user_name(n);
     if (load) {
         struct kaskade_patch k;
-        if (vibe_store_read(n, &k, sizeof k) == (int)sizeof k) { kaskade_patch_set(&k); target = -1; touch(); notice = "LOADED"; }
+        k.arp_len = 0;
+        if (vibe_store_read(n, &k, sizeof k) >= (int)sizeof k - 2) { kaskade_patch_set(&k); target = -1; touch(); notice = "LOADED"; }
         else notice = "EMPTY SLOT";
     } else notice = vibe_store_write(n, kaskade_patch_get(), sizeof(struct kaskade_patch)) ? "SAVE FAILED" : "SAVED";
     notice_at = vibe_frames();

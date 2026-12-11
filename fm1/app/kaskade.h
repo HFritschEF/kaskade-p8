@@ -34,6 +34,9 @@ struct kaskade_patch {
     uint8_t l[KASKADE_LAYERS][KL_COUNT];
     char name[12];      /* Leerzeichen-aufgefüllt, ohne Abschluss */
     uint8_t layer_preset[KASKADE_LAYERS]; /* zuletzt geladenes Werk-Preset je Stimme, 255 = keins */
+    /* Arpeggiator-Rhythmus wie beim microKORG: Länge 1–8, Bit n = Schritt n+1 spielt.
+     * Am Ende, damit ältere Speicherstände (dort Füllbytes 0xff) gültig bleiben. */
+    uint8_t arp_len, arp_steps;
 };
 
 /* ---- Steuerung (Control-Task) ---- */
@@ -70,6 +73,11 @@ unsigned kaskade_active_mask(void);
 
 /* ---- Audio-Interrupt ---- */
 FM1_AUDIO_CODE void kaskade_note(unsigned note, unsigned velocity);
+/* Noten vom Arpeggiator: laufen durch das Rhythmusmuster (Pausen-Schritte bleiben stumm) */
+FM1_AUDIO_CODE void kaskade_arp_note(unsigned note, unsigned velocity);
+void kaskade_arp_rhythm(unsigned len, unsigned steps);   /* Control-Task: Muster setzen */
+void kaskade_arp_restart(void);                          /* Control-Task: nächste Note ist Schritt 1 */
+unsigned kaskade_arp_position(void);                     /* zuletzt gespielter Schritt 0..7 */
 FM1_AUDIO_CODE void kaskade_render_add(int32_t *output);
 
 /* ---- Speicher je Projektplatz (Control-Task, Flash) ---- */

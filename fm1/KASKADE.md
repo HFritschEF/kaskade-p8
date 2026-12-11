@@ -54,3 +54,13 @@ Browser-Simulator unter Linux/Mac: `FM1_WASI_SDK=/pfad/wasi-sdk-27 tools/kaskade
 - **PLAY:** Schleife anhalten / von vorn starten. **REC 1 s halten:** Schleife löschen.
 - Aufgenommen werden die Tasten und MIDI-Noten auf dem Kaskade-Kanal (mit Anschlag), höchstens 640 Ereignisse.
   Die Schleife liegt nur im Arbeitsspeicher und wird nicht mit SAVE gespeichert.
+
+### Arpeggiator-Rhythmus (Synth-Modus)
+ARP halten öffnet die Einstellungen; mit ALGORITHM zur dritten Seite **RHYTHM**.
+8 Schritte wie beim microKORG: jeder Arp-Schritt spielt oder pausiert, die Notenfolge läuft weiter.
+- **K1 LENGTH** 1–8 Schritte, **K2 STEP** wählt den Schritt, **K3** rechts = spielt, links = Pause,
+  **K4 PATTERN** fertige Muster (1 3 5 7, OFFBEAT, GALLOP, 3+3+2, TRESILLO, TRIPLET …).
+- Die erste Taste nach dem Loslassen aller Tasten beginnt wieder bei Schritt 1.
+- Der Rhythmus gehört zum Instrument wie das Delay: Er bleibt beim Durchblättern der Presets,
+  wird mit dem Projekt (SAVE) und in USER-Klängen gespeichert. Ältere Speicherstände bleiben gültig.
+

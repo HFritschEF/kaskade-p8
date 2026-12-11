@@ -9,7 +9,8 @@
  *   HOME          Programmliste    EDIT  Oszillatoren    SCL  Filter
  *   ENV           Filter-/Amp-Hüllkurve    LFO  LFO      FX   Mod-FX / Delay
  *   GLO           eigene Klänge (USER)     SEQ  Tempo tippen
- *   ARP           Arpeggiator an/aus, halten: Einstellungen
+ *   ARP           Arpeggiator an/aus, halten: Einstellungen (3 Seiten mit ALGORITHM:
+ *                 Noten, Swing/Hold, Rhythmus mit 8 Schritten wie beim microKORG)
  *   SAVE          Klang, Arpeggiator und Tempo dauerhaft speichern
  *   PLAY          Takt starten/stoppen (für Arpeggiator mit MIDI-Clock)
  *   REC           Phrasen-Recorder: tippen = bereit, die erste Note startet die Aufnahme,
@@ -206,12 +207,64 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
     paint_fill(181, 7, 51, 16, arp ? K_SEL : PANEL);
     text(192, 12, arp ? "ARP" : "LIVE", 1, arp ? K_LED : K_CREAM, arp ? K_SEL : PANEL);
 }
+/* Arpeggiator-Rhythmus: fertige Muster für K4 (Bit 0 = Schritt 1) */
+static const struct { const char *name; uint8_t len, steps; } ar_patterns[] = {
+    {"ALL", 8, 0xff}, {"1 3 5 7", 8, 0x55}, {"OFFBEAT", 8, 0xaa}, {"GALLOP", 8, 0xdb},
+    {"3+3+2", 8, 0x49}, {"SKIP 4", 8, 0x77}, {"TRESILLO", 8, 0x6d}, {"PUSH", 8, 0xb5},
+    {"DOTTED", 6, 0x09}, {"TRIPLET", 6, 0x2d}, {"1 OF 3", 3, 0x01}, {"2 OF 3", 3, 0x03},
+};
+enum { AR_PATTERNS = sizeof ar_patterns / sizeof ar_patterns[0] };
+static unsigned ar_cursor, ar_pattern;
+static int ar_pattern_index(const struct kaskade_patch *p)
+{
+    for (unsigned i = 0; i < AR_PATTERNS; ++i)
+        if (ar_patterns[i].len == p->arp_len && ((ar_patterns[i].steps ^ p->arp_steps) & ((1U << p->arp_len) - 1U)) == 0) return (int)i;
+    return -1;
+}
+static void synth_rhythm_edit(unsigned i, int d)
+{
+    const struct kaskade_patch *p = kaskade_patch_get();
+    unsigned len = p->arp_len, steps = p->arp_steps;
+    if (i == 0) len = (unsigned)clamp((int)len + d, 1, 8);
+    else if (i == 1) ar_cursor = (unsigned)clamp((int)ar_cursor + d, 0, 7);
+    else if (i == 2) steps = d > 0 ? steps | (1U << ar_cursor) : steps & ~(1U << ar_cursor);
+    else {
+        int k = ar_pattern_index(p);
+        ar_pattern = (unsigned)clamp((k < 0 ? (int)ar_pattern : k) + d, 0, AR_PATTERNS - 1);
+        len = ar_patterns[ar_pattern].len; steps = ar_patterns[ar_pattern].steps;
+    }
+    if (ar_cursor >= len) ar_cursor = len - 1U;
+    if (!(steps & ((1U << len) - 1U))) steps |= 1U;   /* mindestens ein Schritt spielt */
+    kaskade_arp_rhythm(len, steps);
+    groove_project_touch();
+}
+static void synth_rhythm_draw(void)
+{
+    const struct kaskade_patch *p = kaskade_patch_get();
+    unsigned pos = kaskade_arp_position(), run = groove_arp_enabled(track) != 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned x = 13 + i * 27, in = i < p->arp_len, on = in && ((p->arp_steps >> i) & 1U);
+        paint_fill(x, 122, 24, 26, BACK);
+        if (in) frame(x, 122, 24, 26, i == ar_cursor ? K_CREAM : K_LINE);
+        else frame(x, 122, 24, 26, PANEL);
+        if (on) paint_fill(x + 3, 125, 18, 20, run && i == pos ? K_CREAM : K_LED);
+        else if (in && run && i == pos) paint_fill(x + 9, 132, 6, 6, K_LINE);
+        char n[2] = {(char)('1' + i), 0};
+        text(x + 9, 152, n, 1, in ? (i == ar_cursor ? K_CREAM : K_LINE) : PANEL, BACK);
+    }
+    paint_fill(13 + ar_cursor * 27, 162, 24, 2, K_CREAM);
+}
 static __attribute__((noinline)) void synth_arp_draw(void)
 {
     if (paint_rendering && paint_top + PAINT_ROWS <= 32) return;
     if (!paint_rendering) {
         uint32_t sig = (groove_arp_enabled(track) << 8) + (arp_page << 9);
         for (unsigned i = 0; i < 6; ++i) sig = sig * 33U + groove_arp_setting(track, i);
+        if (arp_page == 2) {
+            const struct kaskade_patch *p = kaskade_patch_get();
+            sig = sig * 33U + p->arp_len; sig = sig * 257U + p->arp_steps; sig = sig * 9U + ar_cursor;
+            sig = sig * 9U + kaskade_arp_position();
+        }
         if (notice) sig = signature(sig, notice, (unsigned)strlen(notice));
         if (cache->middle_cache == sig) return;
         cache->middle_cache = sig;
@@ -220,7 +273,22 @@ static __attribute__((noinline)) void synth_arp_draw(void)
     memset(cache->foot_cache, 0xff, sizeof cache->foot_cache);
     k_cheeks(32);
     text(10, 40, "ARPEGGIATOR", 2, K_CREAM, BACK);
-    k_section(62, arp_page ? "SWING / HOLD" : "NOTES");
+    k_section(62, arp_page == 2 ? "RHYTHM" : arp_page ? "SWING / HOLD" : "NOTES");
+    if (arp_page == 2) {
+        const struct kaskade_patch *p = kaskade_patch_get();
+        text(10, 84, "STEPS OFF REST - NOTES KEEP MOVING", 1, K_CREAM, BACK);
+        text(10, 100, groove_arp_enabled(track) ? "ARP ON" : "ARP OFF - TAP ARP TO HEAR IT", 1, K_LINE, BACK);
+        synth_rhythm_draw();
+        char a[4], b[4];
+        decimal(a, p->arp_len, 1); decimal(b, (int)ar_cursor + 1, 1);
+        int k = ar_pattern_index(p);
+        knob(0, "LENGTH", a, K_LED);
+        knob(1, "STEP", b, K_LED);
+        knob(2, "PLAY/REST", (p->arp_steps >> ar_cursor) & 1U ? "PLAY" : "REST", K_LED);
+        knob(3, "PATTERN", k < 0 ? "CUSTOM" : ar_patterns[k].name, K_LED);
+        text(10, 231, notice ? notice : "ALGO PAGE  K3 TURN RIGHT/LEFT", 1, notice ? AMBER : K_LINE, BACK);
+        return;
+    }
     text(10, 84, !groove_arp_enabled(track) ? "OFF - TAP ARP TO ENABLE" : groove_arp_setting(track, 5) ? "ON - HOLD LATCHES YOUR CHORD" : "ON - HOLD KEYS TO PLAY", 1, K_CREAM, BACK);
     text(10, 104, "RATE FOLLOWS BPM / MIDI CLOCK", 1, K_LINE, BACK);
     text(10, 120, "SEQ TAP TEMPO  FX DELAY", 1, K_LINE, BACK);
@@ -396,9 +464,10 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
     }
     octave = clamp(octave + !!(pressed & BUTTON(OCT_UP)) - !!(pressed & BUTTON(OCT_DOWN)), -2, 2);
     if (page == ARP_EDIT) {
-        arp_page = (unsigned)clamp((int)arp_page + controls->encoders[1], 0, 1);
+        arp_page = (unsigned)clamp((int)arp_page + controls->encoders[1], 0, 2);
         for (unsigned i = 0; i < 4; ++i)
-            if (controls->encoders[2 + i] && (!arp_page || i < 2))
+            if (controls->encoders[2 + i] && arp_page == 2) synth_rhythm_edit(i, controls->encoders[2 + i]);
+            else if (controls->encoders[2 + i] && (!arp_page || i < 2))
                 groove_arp_edit(track, arp_page ? i + 4 : i, controls->encoders[2 + i]);
     } else kaskade_controls(controls, now);
     if (pressed & BUTTON(PLAY)) {
@@ -424,6 +493,11 @@ play:;
         }
     }
     uint32_t keys = controls->keys & ~blocked_keys;
+    {   /* erste Taste nach dem Loslassen aller Tasten: Arp-Rhythmus beginnt bei Schritt 1 */
+        unsigned held = 0;
+        for (unsigned key = 0; key < 27; ++key) held |= key_note[key] != 0xff;
+        if (!held && keys) kaskade_arp_restart();
+    }
     for (unsigned key = 0; key < 27; ++key) {
         unsigned note = groove_key_note(track, key, octave);
         if (key_note[key] != 0xff && (!(keys & (1U << key)) || key_note[key] != note || key_track[key] != track)) {
