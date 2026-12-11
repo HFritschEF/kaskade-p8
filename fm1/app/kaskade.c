@@ -258,7 +258,7 @@ static KC void derive_global(void)
     GD.udet = (float)g[KG_UDET] / 100.0f; GD.dist = (float)g[KG_DIST] / 100.0f;
     GD.fxmix = (float)g[KG_FXMIX] / 100.0f; GD.fxinc = v_fxrate(g[KG_FXRATE]) / KSR * (float)FM1_BLOCK_FRAMES;
     GD.fxdepth = (float)g[KG_FXDEPTH] / 100.0f;
-    GD.cslew = coef(0.045f, (float)FM1_BLOCK_FRAMES);   /* Cutoff gleitet mit ca. 45 ms */
+    GD.cslew = coef(0.012f, (float)FM1_BLOCK_FRAMES);   /* Ecken der Cutoff-Rampe runden (12 ms) */
     float vol = (float)g[KG_VOLUME] / 127.0f; GD.volume = vol * vol * 1.8f;
     static const float div[5] = {0.25f, 0.33333f, 0.5f, 0.75f, 1.0f};
     GD.dmix = (float)g[KG_DLYMIX] / 100.0f; GD.dfb = (float)g[KG_DLYFB] / 110.0f; GD.dmul = div[g[KG_DLYDIV] > 4 ? 4 : g[KG_DLYDIV]];
@@ -349,7 +349,11 @@ static struct lfo LF[KASKADE_LAYERS], WH;
 static float lP[KASKADE_LAYERS], lF[KASKADE_LAYERS], lW[KASKADE_LAYERS];
 static float lPd[KASKADE_LAYERS], lFd[KASKADE_LAYERS], lWd[KASKADE_LAYERS];
 static float lPn[KASKADE_LAYERS], lFn[KASKADE_LAYERS], lWn[KASKADE_LAYERS], k_frac;
-static float cS[KASKADE_LAYERS];   /* geglätteter Cutoff in Oktaven, gegen Treppenstufen beim Drehen */
+/* Cutoff beim Drehen: jeder Rasterschritt wird über die Zeit seit dem vorigen Schritt linear
+ * verteilt (20–220 ms). Bei gleichmäßigem Drehen ergibt das eine durchgehende Bewegung ohne
+ * Treppe; danach rundet ein kurzer Tiefpass die Knicke. Alles in Oktaven. */
+static float cS[KASKADE_LAYERS], cR[KASKADE_LAYERS], cT[KASKADE_LAYERS], cD[KASKADE_LAYERS];
+static unsigned cN[KASKADE_LAYERS], cAge[KASKADE_LAYERS];
 static uint8_t stack_n[16]; static unsigned stack_size;
 static uint32_t k_age, rng;
 #if KASKADE_HAS_MULTI
@@ -661,7 +665,16 @@ KA void kaskade_render_add(int32_t *output)
         const struct layer_dsp *L = &LD[l];
         float o = lfo(&LF[l], L->linc * (float)(FM1_BLOCK_FRAMES / CTRL), (int)L->lwave);
         /* Cutoff-Regler: gleitet statt in Stufen zu springen; still klingende Ebenen springen sofort */
-        if (lact & (1U << l)) cS[l] += (L->cutoct - cS[l]) * GD.cslew; else cS[l] = L->cutoct;
+        if (!(lact & (1U << l))) { cS[l] = cR[l] = cT[l] = L->cutoct; cN[l] = 0; cAge[l] = 1000; }
+        else {
+            if (L->cutoct != cT[l]) {   /* neuer Reglerwert */
+                unsigned n = cAge[l] < 8U ? 8U : cAge[l] > 80U ? 80U : cAge[l];
+                cT[l] = L->cutoct; cN[l] = n; cD[l] = (cT[l] - cR[l]) / (float)n; cAge[l] = 0;
+            }
+            if (cAge[l] < 1000U) ++cAge[l];
+            if (cN[l]) { cR[l] += cD[l]; if (!--cN[l]) cR[l] = cT[l]; }
+            cS[l] += (cR[l] - cS[l]) * GD.cslew;
+        }
         float np = o * L->lpitch + wl * 0.58f * mw, nf = o * L->lfilt + (cS[l] - L->cutoct), nw = o * L->lpwm;
         lP[l] = lPn[l]; lPd[l] = np - lPn[l]; lPn[l] = np;
         lF[l] = lFn[l]; lFd[l] = nf - lFn[l]; lFn[l] = nf;
