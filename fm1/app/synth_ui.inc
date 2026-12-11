@@ -68,7 +68,11 @@ static void lp_insert(uint32_t t, unsigned note, unsigned vel)
 static void lp_note(unsigned note, unsigned vel, uint32_t now)
 {
     if (note > 127) return;
-    if (lp_state == LP_ARMED && vel) { lp_state = LP_REC; lp_pos = 0; lp_ms = now; lp_count = lp_full = 0; }
+    if (lp_state == LP_ARMED && vel) {
+        /* Die Aufnahme beginnt auf dem Schlag des Metronoms, der der ersten Note am nächsten liegt */
+        float beat = (float)(int)((lp_pos + LP_TPB / 2) / LP_TPB) * LP_TPB;
+        lp_state = LP_REC; lp_pos -= beat; lp_count = lp_full = 0; (void)now;
+    }
     if (lp_state != LP_REC && lp_state != LP_DUB) return;
     uint32_t t = lp_pos < 0 ? 0 : (uint32_t)lp_pos;
     if (vel) {
@@ -135,9 +139,10 @@ static void lp_run(uint32_t now, unsigned bpm)
 {
     uint32_t dt = now - lp_ms; lp_ms = now;
     if (dt > 200U) dt = 200U;                       /* nach einer Pause nicht nachholen */
-    if (lp_state != LP_REC && lp_state != LP_PLAY && lp_state != LP_DUB) return;
+    if (lp_state != LP_REC && lp_state != LP_PLAY && lp_state != LP_DUB && lp_state != LP_ARMED) return;
     float a = lp_pos, b = a + (float)dt * (float)(bpm ? bpm : 120U) * ((float)LP_TPB / 60000.0f);
     lp_pos = b;
+    if (lp_state == LP_ARMED) { if (lp_pos >= 64.0f * LP_TPB) lp_pos -= 64.0f * LP_TPB; return; }
     if (lp_state == LP_REC) {
         if (b >= 960.0f * LP_TPB) lp_finish();     /* höchstens 960 Schläge */
         return;
@@ -148,6 +153,15 @@ static void lp_run(uint32_t now, unsigned bpm)
         b -= (float)lp_len; lp_pos = b;
         lp_span(-1.0f, b, ch);
     } else lp_span(a, b, ch);
+}
+/* Optisches Metronom beim Aufnehmen und Overdub: Schlag im 4er-Takt, Blitz im ersten Viertel */
+static int lp_metro(unsigned *beat, unsigned *flash)
+{
+    if (lp_state != LP_ARMED && lp_state != LP_REC && lp_state != LP_DUB) return 0;
+    float p = lp_pos < 0 ? lp_pos + 4.0f * LP_TPB : lp_pos;
+    unsigned b = (unsigned)(p / LP_TPB);
+    *beat = b & 3U; *flash = p - (float)b * LP_TPB < LP_TPB / 4;
+    return 1;
 }
 static void lp_play_toggle(void)
 {
@@ -171,19 +185,27 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
     if (paint_rendering && paint_top >= 30) return;
     unsigned arp = groove_arp_enabled(track) != 0, dirty = groove_project_dirty() != 0;
     unsigned lpb = lp_len ? (unsigned)(lp_pos < 0 ? 0 : lp_pos) * 40U / lp_len : 0;
-    unsigned lbeats = lp_state == LP_REC ? (unsigned)lp_pos / LP_TPB + 1U : lp_len / LP_TPB;
+    unsigned lbeats = lp_state == LP_REC ? (lp_pos < 0 ? 0U : (unsigned)lp_pos / LP_TPB) + 1U : lp_len / LP_TPB;
     uint32_t sig = v->tempo | ((uint32_t)v->playing << 10) | (arp << 11) | (dirty << 12) |
                    ((uint32_t)(octave + 2) << 13) | ((uint32_t)v->clock_mode << 16) |
                    ((uint32_t)lp_state << 17) | ((uint32_t)lpb << 20) | ((uint32_t)(lbeats & 255U) << 26) | (lp_full << 25);
-    sig ^= (lp_state == LP_ARMED || lp_state == LP_REC) ? ((frame_time / 250U) & 1U) << 31 : 0;
+    unsigned mb = 0, mf = 0, metro = lp_metro(&mb, &mf);
+    sig ^= metro ? (((mb << 1) | mf) + 1U) << 28 : 0;
+    sig ^= lp_state == LP_ARMED ? ((frame_time / 250U) & 1U) << 31 : 0;
     if (sig == cache->header_cache) return;
     cache->header_cache = sig;
     paint_fill(0, 0, 240, 29, BACK);
     if (v->clock_mode && !v->tempo) text(8, 8, "---", 2, K_LINE, BACK);
     else number(8, 8, v->tempo, 3, 2, K_CREAM, BACK);
     text(45, 15, v->clock_mode ? "EXT" : "BPM", 1, K_LINE, BACK);
-    text(76, 8, v->playing ? "PLAY" : "STOP", 1, v->playing ? K_LED : K_LINE, BACK);
-    if (octave) {
+    if (metro) {   /* Metronom: vier Felder, der aktuelle Schlag leuchtet, die Eins hell */
+        for (unsigned i = 0; i < 4; ++i) {
+            unsigned x = 74 + i * 11;
+            if (i == mb) paint_fill(x, 7, 9, 15, mf ? (i ? K_LED : K_CREAM) : (i ? 0x9000 : K_LINE));
+            else frame(x, 7, 9, 15, PANEL);
+        }
+    } else text(76, 8, v->playing ? "PLAY" : "STOP", 1, v->playing ? K_LED : K_LINE, BACK);
+    if (octave && !metro) {
         char o[] = "OCT +0";
         o[4] = octave < 0 ? '-' : '+'; o[5] = (char)('0' + (octave < 0 ? -octave : octave));
         text(76, 18, o, 1, K_CREAM, BACK);
@@ -191,7 +213,7 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
     if (lp_state) {
         static const char *const names[] = {"", "REC?", "REC", "LOOP", "DUB", "LOOP"};
         static const uint16_t cols[] = {0, 0xf862, 0xf862, 0xf79a, 0xfd20, 0x9490};
-        int on = !(lp_state == LP_ARMED || lp_state == LP_REC) || !((frame_time / 250U) & 1U);
+        int on = lp_state != LP_ARMED || !((frame_time / 250U) & 1U);
         text(122, 4, names[lp_state], 1, on ? cols[lp_state] : PANEL, BACK);
         if (lp_state != LP_ARMED) {
             char b[8]; decimal(b, (int)lbeats, 1);
@@ -334,8 +356,15 @@ static void synth_leds(const struct groove_view *v)
     bits = (0x3fffU & ~BUTTON(REC)) & ~(blink ? active : 0U);
     /* REC: blinkt schnell beim Aufnehmen, leuchtet bei laufender Schleife, blinkt langsam beim Overdub */
     unsigned fast = (frame_time / 150U) & 1U;
-    if (((lp_state == LP_ARMED || lp_state == LP_REC) && fast) || lp_state == LP_PLAY || (lp_state == LP_DUB && blink))
+    if ((lp_state == LP_ARMED && fast) || lp_state == LP_REC || lp_state == LP_PLAY || (lp_state == LP_DUB && blink))
         bits |= BUTTON(REC);
+    /* Metronom: PLAY und SEQ blitzen auf jedem Schlag, auf der Eins zusätzlich OCT - und OCT + */
+    unsigned mb = 0, mf = 0;
+    if (lp_metro(&mb, &mf)) {
+        uint32_t m = BUTTON(PLAY) | BUTTON(SEQ) | BUTTON(OCT_DOWN) | BUTTON(OCT_UP);
+        bits &= ~m;
+        if (mf) bits |= BUTTON(PLAY) | BUTTON(SEQ) | (mb ? 0U : BUTTON(OCT_DOWN) | BUTTON(OCT_UP));
+    }
     changed = bits ^ button_led_cache;
     for (unsigned key = 0; key < 14; ++key)
         if (changed & (1U << key)) fm1_led_set(key, (bits >> key) & 1U);
@@ -415,7 +444,7 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
             if (rec_st == 1 && !synth_dark) {
                 notice_until = now + 2500U;
                 switch (lp_state) {
-                case LP_EMPTY: lp_state = LP_ARMED; lp_count = lp_full = 0; notice = "REC READY - FIRST NOTE STARTS"; break;
+                case LP_EMPTY: lp_state = LP_ARMED; lp_pos = 0; lp_count = lp_full = 0; notice = "REC READY - FIRST NOTE STARTS"; break;
                 case LP_ARMED: lp_state = LP_EMPTY; notice = "REC CANCELLED"; break;
                 case LP_REC:
                     lp_finish(); notice = lp_state ? "LOOP - REC OVERDUB  HOLD REC DELETE" : "NOTHING RECORDED";

@@ -51,6 +51,9 @@ Browser-Simulator unter Linux/Mac: `FM1_WASI_SDK=/pfad/wasi-sdk-27 tools/kaskade
 - **REC tippen:** bereit, die erste gespielte Note startet die Aufnahme.
 - **REC nochmal tippen:** die Schleife läuft; ihre Länge wird auf ganze Schläge gerundet und folgt dem Tempo.
 - **REC tippen, während sie läuft:** Overdub an/aus (dazuspielen).
+- **Metronom:** Ab REC (bereit), beim Aufnehmen und beim Overdub zeigt die Kopfzeile vier Felder für den 4er-Takt
+  (die Eins hell); PLAY und SEQ blitzen auf jedem Schlag, auf der Eins auch OCT - und OCT +.
+  Die Aufnahme beginnt auf dem Metronom-Schlag, der der ersten Note am nächsten liegt.
 - **PLAY:** Schleife anhalten / von vorn starten. **REC 1 s halten:** Schleife löschen.
 - Aufgenommen werden die Tasten und MIDI-Noten auf dem Kaskade-Kanal (mit Anschlag), höchstens 640 Ereignisse.
   Die Schleife liegt nur im Arbeitsspeicher und wird nicht mit SAVE gespeichert.
