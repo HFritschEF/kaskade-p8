@@ -749,13 +749,16 @@ KA void kaskade_render_add(int32_t *output)
     /* Modulationseffekt */
     if (GD.fx) {
         fxph += GD.fxinc; if (fxph >= 1.0f) fxph -= 1.0f;
-        float s1 = fxph < 0.5f ? 4.0f * fxph - 1.0f : 3.0f - 4.0f * fxph; /* Dreieck */
+        float s1 = fxph < 0.5f ? 4.0f * fxph - 1.0f : 3.0f - 4.0f * fxph;
+        s1 = s1 * (1.5f - 0.5f * s1 * s1);   /* Dreieck zur Sinusform gerundet: an den Umkehrpunkten
+                                              * kein Tonhöhensprung mehr (klang periodisch abgehackt) */
         float s = fxs, ds = (s1 - fxs) * (1.0f / FM1_BLOCK_FRAMES);   /* pro Sample gleiten: keine Sprünge im Lesekopf */
         fxs = s1;
         float mix = GD.fxmix, dep = GD.fxdepth;
         {
             /* 1 Chorus, 2 Ensemble (langsamer, tiefer), 3 Flanger */
-            float base = GD.fx == 3 ? 60.0f : GD.fx == 2 ? 900.0f : 600.0f, depth = (GD.fx == 3 ? 260.0f : GD.fx == 2 ? 600.0f : 350.0f) * dep;
+            /* Tiefe halbiert: vorher bis zu ±17 Cent (Chorus) bzw. ±29 Cent (Ensemble) Tonhöhenschwankung */
+            float base = GD.fx == 3 ? 60.0f : GD.fx == 2 ? 900.0f : 600.0f, depth = (GD.fx == 3 ? 260.0f : GD.fx == 2 ? 300.0f : 180.0f) * dep;
             float fbk = GD.fx == 3 ? 0.6f * dep : 0.0f;
             for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
                 s += ds;
@@ -783,7 +786,8 @@ KA void kaskade_render_add(int32_t *output)
                 dph = 0;
                 dcur += (t - dcur) * 0.002f;
                 dwow += 0.00011f; if (dwow >= 1.0f) dwow -= 1.0f;   /* ~2,4 Hz bei halber Rate */
-                float wob = (dwow < 0.5f ? 4.0f * dwow - 1.0f : 3.0f - 4.0f * dwow) * 3.0f;
+                float wob = dwow < 0.5f ? 4.0f * dwow - 1.0f : 3.0f - 4.0f * dwow;
+                wob = wob * (1.5f - 0.5f * wob * wob) * 1.5f;   /* sanftes Band-Leiern ohne Knicke */
                 float rp = (float)dw - dcur - wob; if (rp < 0) rp += DN;
                 unsigned i0 = (unsigned)rp; float f = rp - (float)i0;
                 float a = dline[i0 & (DN - 1)], b = dline[(i0 + 1) & (DN - 1)];
