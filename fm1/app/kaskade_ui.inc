@@ -21,7 +21,7 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"LFO", {KL_LWAVE, KL_LRATE, KL_LPITCH, KL_LFILT}},
     {"POLY MOD", {KL_LPWM, KL_PMFE, KL_PMO2, KL_PMDEST}},
     {"VOICE", {KL_ANALOG, KL_VEL, KP_G(KG_UDET), KP_G(KG_BEND)}},
-    {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_SPREAD), KP_G(KG_VOLUME)}},
+    {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_VOLUME), 250}},   /* 250: leer (SPREAD entfernt) */
     {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}},
     {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), 252}}};   /* 252: Tempo */
 enum { K_PAGES = sizeof k_pages / sizeof k_pages[0] };
@@ -62,6 +62,7 @@ static void k_value(unsigned col, const char **label, char value[12])
         else { *label = "PRESET"; decimal(value, (int)k_sel + 1, 2); }
         return;
     }
+    if (p == 250) { *label = ""; value[0] = 0; return; }
     if (p == 252) { *label = "TEMPO"; decimal(value, (int)k_bpm(), 1); k_unit = "BPM"; return; }
     if (p == 253) {
         static const char *const ul[4] = {"SLOT", "LOAD", "SAVE", "PRESET"};
@@ -195,6 +196,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
             unsigned p = k_pages[k_page].p[i], value, mx;
             int cx = 36 + 56 * (int)i, cy = 112;
             const char *label; char shown[12];
+            if (p == 250) continue;
             k_value(i, &label, shown);
             if (p == 252) { value = k_bpm() - 30U; mx = 270; }
             else if (p >= 64) { value = kp->g[p - 64]; mx = kaskade_global_param(p - 64)->max; }
@@ -352,6 +354,7 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
             continue;
         }
 #endif
+        if (p == 250) continue;
         if (p == 252) { groove_tempo_edit(d); continue; }
         if (p == 255) {
             if (!col) {   /* neue Kategorie: ihr erster Klang ist sofort geladen */

@@ -263,7 +263,9 @@ static KC void derive_global(void)
     static const float div[5] = {0.25f, 0.33333f, 0.5f, 0.75f, 1.0f};
     GD.dmix = (float)g[KG_DLYMIX] / 100.0f; GD.dfb = (float)g[KG_DLYFB] / 110.0f; GD.dmul = div[g[KG_DLYDIV] > 4 ? 4 : g[KG_DLYDIV]];
     static const float bends[3] = {2.0f, 7.0f, 12.0f}; GD.bend = bends[g[KG_BEND] > 2 ? 2 : g[KG_BEND]];
-    float sp = (float)g[KG_SPREAD] / 100.0f;
+    /* SPREAD wirkt nicht mehr: die Stimmen standen unterschiedlich weit außen und klangen dadurch
+     * unterschiedlich laut (5 und 6 in der Mitte leiser). Alle Stimmen jetzt in der Mitte. */
+    float sp = 0.0f;
     static const float pos[KASKADE_VOICES] = {-1.0f, 1.0f, -0.6f, 0.6f, -0.2f, 0.2f};
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
         float a = (pos[i] * sp + 1.0f) * PI_F / 4.0f;
@@ -421,12 +423,15 @@ static KA KS void note_on(unsigned n, float vel)
             rr = v->idx + 1U; if (rr >= N) rr = 0;
         }
 #endif
-        if (!v) {
-            float best = 3e38f;
+        /* freie Stimme mit der kleinsten Nummer zuerst, dann die am längsten losgelassene,
+         * zuletzt die älteste gehaltene */
+        for (unsigned i = 0; i < N && !v; ++i) if (!V[i].act) v = &V[i];
+        for (unsigned pass = 0; pass < 2 && !v; ++pass) {
+            uint32_t best = 0;
             for (unsigned i = 0; i < N; ++i) {
                 struct voice *x = &V[i];
-                float sc = !x->act ? (float)x->age - 2e9f : !x->gate ? (float)x->age - 1e9f : (float)x->age;
-                if (sc < best) { best = sc; v = x; }
+                if (pass == 0 && x->gate) continue;
+                if (!v || (uint32_t)(k_age - x->age) > best) { best = k_age - x->age; v = x; }
             }
         }
 #if KASKADE_HAS_MULTI

@@ -25,7 +25,7 @@ static const struct { const char *title; uint8_t p[4]; } PAGES[] = {
     {"LFO", {KL_LWAVE, KL_LRATE, KL_LPITCH, KL_LFILT}},
     {"POLY MOD", {KL_LPWM, KL_PMFE, KL_PMO2, KL_PMDEST}},
     {"VOICE", {KL_ANALOG, KL_VEL, KP_G(KG_UDET), KP_G(KG_BEND)}},
-    {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_SPREAD), KP_G(KG_VOLUME)}},
+    {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_VOLUME), KP_G(KG_BEND)}},   /* SPREAD entfernt */
     {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}},
     {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), KP_G(KG_VOLUME)}}};
 enum { NPAGES = sizeof PAGES / sizeof PAGES[0] };
