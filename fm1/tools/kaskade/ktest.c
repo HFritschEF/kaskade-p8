@@ -17,7 +17,8 @@ static double block_rms(int notes[],int nn,double secs,int *bad,double*pk){
   int blocks=(int)(secs*44100/128);
   for(int b=0;b<blocks;b++){memset(out,0,sizeof out);kaskade_render_add(out);
     double bs=0; for(int i=0;i<FM1_BLOCK_WORDS;i++){double x=out[i]/8388608.0; if(!isfinite(x))*bad=1; if(fabs(x)>*pk)*pk=fabs(x); bs+=x*x;}
-    static double win[8]; win[b%8]=bs; if(b>=8){double w=0;for(int k=0;k<8;k++)w+=win[k]; if(w>s){s=w;c=8*FM1_BLOCK_WORDS;}}}
+    /* Lautheit: lautestes 370-ms-Fenster (wie das Ohr mittelt), nicht die kurze Spitze */
+    static double win[128]; win[b%128]=bs; if(b>=128){double w=0;for(int k=0;k<128;k++)w+=win[k]; if(w>s){s=w;c=128*FM1_BLOCK_WORDS;}}}
   for(int i=0;i<nn;i++) kaskade_note(notes[i],0);
   for(int b=0;b<200;b++){memset(out,0,sizeof out);kaskade_render_add(out);}
   return 10*log10(s/c+1e-30);

@@ -771,7 +771,8 @@ KA void kaskade_render_add(int32_t *output)
                 float yl = fxl[il & (FXN - 1)] + (fxl[(il + 1) & (FXN - 1)] - fxl[il & (FXN - 1)]) * fl;
                 float yr = fxr[ir & (FXN - 1)] + (fxr[(ir + 1) & (FXN - 1)] - fxr[ir & (FXN - 1)]) * frr;
                 fxl[w] = tl[j] + yl * fbk; fxr[w] = tr[j] + yr * fbk;
-                tl[j] = tl[j] * (1.0f - mix * 0.5f) + yl * mix; tr[j] = tr[j] * (1.0f - mix * 0.5f) + yr * mix;
+                /* trocken/nass so gemischt, dass Einschalten kaum lauter macht (vorher bis +3,5 dB) */
+                tl[j] = tl[j] * (1.0f - mix * 0.5f) + yl * (mix * 0.6f); tr[j] = tr[j] * (1.0f - mix * 0.5f) + yr * (mix * 0.6f);
             }
         }
     }

@@ -141,7 +141,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
     unsigned mask = kaskade_active_mask(), multi = kp->g[KG_MODE] == KASKADE_MULTI;
     if (!paint_rendering) {
         uint32_t sig = signature(k_page * 977U + (unsigned)(k_target + 1) * 31U + track, kp, sizeof *kp);
-        sig = sig * 33U + mask; sig = sig * 33U + k_cat; sig = sig * 33U + k_sel; sig = sig * 33U + k_user;
+        sig = sig * 33U + mask; sig = sig * 33U + k_bpm(); sig = sig * 33U + k_cat;   /* Tempo: Regler auf der DELAY-Seite */ sig = sig * 33U + k_sel; sig = sig * 33U + k_user;
         if (notice) sig = signature(sig, notice, (unsigned)strlen(notice));
         if (cache->middle_cache == sig) return;
         cache->middle_cache = sig;
@@ -369,14 +369,15 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
         }
         if (p >= 64) {
             const fm1_param_t *g = kaskade_global_param(p - 64);
-            kaskade_global_edit(p - 64, g->names ? d : fm_encoder_delta(2 + col, (int16_t)d));
+            /* Beschleunigung nur bei feinen Bereichen (über 100 Stufen); sonst springt z. B. die 0 weg */
+            kaskade_global_edit(p - 64, g->names || g->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
 #if KASKADE_HAS_MULTI
             if (p - 64 == KG_MODE && kaskade_patch_get()->g[KG_MODE] != KASKADE_MULTI) k_target = -1;
             if (p - 64 == KG_MVOICES && k_target >= k_voices(kaskade_patch_get())) k_target = -1;
 #endif
         } else {
             const fm1_param_t *l = kaskade_layer_param(p);
-            kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI ? k_target : -1, p, l->names ? d : fm_encoder_delta(2 + col, (int16_t)d));
+            kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI ? k_target : -1, p, l->names || l->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
         }
         groove_project_touch();
     }
