@@ -803,7 +803,7 @@ KA void kaskade_render_add(int32_t *output)
         }
     }
     /* Lautstärke, DC-Sperre, weiche Begrenzung, Q23 addieren */
-    const float scale = k_muted ? 0.0f : 0.5f * 8388607.0f, vol = GD.volume;   /* -3 dB Reserve gegenüber früher */
+    const float scale = k_muted ? 0.0f : 0.7071f * 8388607.0f, vol = GD.volume;   /* +3 dB: ohne Spread fehlte die lautere Ohrseite; Begrenzer davor hält die Spitzen unter 71 % */
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
         float o[2] = {tl[j], tr[j]};
         for (unsigned c = 0; c < 2; ++c) {

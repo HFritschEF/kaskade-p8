@@ -15,7 +15,7 @@ mp=json.load(open(os.path.join(h,'kp_map.json')))
 for line in open(sys.argv[2]):
     i,db,pk=line.split(); i=mp[int(i)]; db=float(db); pk=float(pk)
     perc=pk>0 and db-20*__import__('math').log10(pk)>11   # hohe Spitzen = perkussiv
-    target=-21.5 if perc else -19.5   # 3 dB Reserve am Ausgang
+    target=-18.5 if perc else -16.5   # Ausgang seit dem Entfernen von SPREAD +3 dB
     d=target-db
     if pk*10**(d/20)>0.95: d=20*__import__('math').log10(0.95/pk)
     trim[str(i)]=round(trim.get(str(i),0)+d*0.9,1)
