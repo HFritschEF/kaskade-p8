@@ -298,7 +298,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
             if (k_unit[0] && strlen(value) + strlen(k_unit) < 10) strcat(value, k_unit);
             knob(col, label, value, K_LED);
         }
-    text(10, 231, notice ? notice : KASKADE_SYNTH ? "ALGO PAGE SEL VOICE PRESETS SOUND" : "ALGORITHM PAGE  PRESETS VOICE", 1, notice ? AMBER : K_LINE, BACK);
+    if (notice) text(10, 231, notice, 1, AMBER, BACK);   /* nur Meldungen, keine Bedienhinweise */
 }
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)

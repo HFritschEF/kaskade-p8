@@ -180,6 +180,18 @@ static void k_jump(const char *a, const char *b)
     page = KASKADE;
     if (!k_page) k_sync_browser();
 }
+/* Akku: ADC-Kanal des Spannungsteilers, langsam gemittelt. Schwellen wie in der Original-Firmware
+ * (531/561/591 → 0–3 Balken). Am USB-Kabel misst er die Ladespannung und zeigt voll. */
+static int32_t batt_raw;
+static void synth_battery_read(unsigned raw)
+{
+    if (raw) batt_raw = batt_raw ? batt_raw + ((int32_t)raw - batt_raw) / 32 : (int32_t)raw;
+}
+static int synth_battery_bars(void)
+{
+    if (!batt_raw) return -1;
+    return batt_raw >= 591 ? 3 : batt_raw >= 561 ? 2 : batt_raw >= 531 ? 1 : 0;
+}
 static __attribute__((noinline)) void synth_header(const struct groove_view *v)
 {
     if (paint_rendering && paint_top >= 30) return;
@@ -192,6 +204,9 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
     unsigned mb = 0, mf = 0, metro = lp_metro(&mb, &mf);
     sig ^= metro ? (((mb << 1) | mf) + 1U) << 28 : 0;
     sig ^= lp_state == LP_ARMED ? ((frame_time / 250U) & 1U) << 31 : 0;
+    int bars = synth_battery_bars();
+    unsigned bl_blink = bars == 0 && ((frame_time / 500U) & 1U);
+    sig ^= (uint32_t)(bars + 2 + 5 * (int)bl_blink) * 0x9e3779b9U;
     if (sig == cache->header_cache) return;
     cache->header_cache = sig;
     paint_fill(0, 0, 240, 29, BACK);
@@ -226,8 +241,14 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
         if (lp_full) text(122, 20, "FULL", 1, AMBER, BACK);
         else if (dirty) text(122, 20, "SAVE?", 1, AMBER, BACK);
     } else if (dirty) text(134, 12, "SAVE?", 1, AMBER, BACK);
-    paint_fill(181, 7, 51, 16, arp ? K_SEL : PANEL);
-    text(192, 12, arp ? "ARP" : "LIVE", 1, arp ? K_LED : K_CREAM, arp ? K_SEL : PANEL);
+    if (arp) text(174, 12, "ARP", 1, K_LED, BACK);
+    /* Akku-Symbol rechts oben: drei Balken, fast leer orange, leer rot blinkend */
+    if (bars >= 0) {
+        uint16_t c = bars >= 2 ? K_CREAM : bars == 1 ? AMBER : K_LED;
+        frame(200, 8, 28, 14, bl_blink ? BACK : c);
+        paint_fill(228, 12, 3, 6, bl_blink ? BACK : c);
+        for (int i = 0; i < 3; ++i) paint_fill(203 + 8 * (unsigned)i, 11, 6, 8, i < bars ? c : BACK);
+    }
 }
 /* Arpeggiator-Rhythmus: fertige Muster für K4 (Bit 0 = Schritt 1) */
 static const struct { const char *name; uint8_t len, steps; } ar_patterns[] = {
@@ -308,7 +329,7 @@ static __attribute__((noinline)) void synth_arp_draw(void)
         knob(1, "STEP", b, K_LED);
         knob(2, "PLAY/REST", (p->arp_steps >> ar_cursor) & 1U ? "PLAY" : "REST", K_LED);
         knob(3, "PATTERN", k < 0 ? "CUSTOM" : ar_patterns[k].name, K_LED);
-        text(10, 231, notice ? notice : "ALGO PAGE  K3 TURN RIGHT/LEFT", 1, notice ? AMBER : K_LINE, BACK);
+        if (notice) text(10, 231, notice, 1, AMBER, BACK);
         return;
     }
     text(10, 84, !groove_arp_enabled(track) ? "OFF - TAP ARP TO ENABLE" : groove_arp_setting(track, 5) ? "ON - HOLD LATCHES YOUR CHORD" : "ON - HOLD KEYS TO PLAY", 1, K_CREAM, BACK);
@@ -330,7 +351,7 @@ static __attribute__((noinline)) void synth_arp_draw(void)
         knob(1, "HOLD", groove_arp_setting(track, 5) ? "ON" : "OFF", K_LED);
         knob(2, "", "", K_LED); knob(3, "", "", K_LED);
     }
-    text(10, 231, notice ? notice : "ALGO PAGE  ARP ON/OFF  HOME BACK", 1, notice ? AMBER : K_LINE, BACK);
+    if (notice) text(10, 231, notice, 1, AMBER, BACK);
 }
 static void synth_leds(const struct groove_view *v)
 {
@@ -413,6 +434,7 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
         retry_reset = 0;
         memset(key_note, 0xff, sizeof key_note); project_keys = 0;
     }
+    synth_battery_read(controls->battery);
     if (kaskade_track() < GROOVE_TRACKS) track = kaskade_track();
     if (page != KASKADE && page != ARP_EDIT) page = KASKADE;
     /* HOME + REC 2 s halten: dunkel schalten bzw. wieder hell (REC ist sonst unbelegt) */
