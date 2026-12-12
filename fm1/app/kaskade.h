@@ -78,6 +78,11 @@ FM1_AUDIO_CODE void kaskade_arp_note(unsigned note, unsigned velocity);
 void kaskade_arp_rhythm(unsigned len, unsigned steps);   /* Control-Task: Muster setzen */
 void kaskade_arp_restart(void);                          /* Control-Task: nächste Note ist Schritt 1 */
 unsigned kaskade_arp_position(void);                     /* zuletzt gespielter Schritt 0..7 */
+/* Loopstation (Synth-Modus, Control-Task): 4 Spuren = Klangebenen 0–3 */
+void kaskade_route(unsigned on, unsigned live_layer);   /* an: Tasten/Arp/MIDI spielen live_layer */
+unsigned kaskade_routed(void);
+void kaskade_loop_note(unsigned layer, unsigned note, unsigned vel);   /* vel 0 = loslassen */
+int kaskade_arp_take(unsigned *note, unsigned *vel);    /* gespielte Arp-Noten für die Aufnahme */
 FM1_AUDIO_CODE void kaskade_render_add(int32_t *output);
 
 /* ---- Speicher je Projektplatz (Control-Task, Flash) ---- */

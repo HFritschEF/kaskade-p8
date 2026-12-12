@@ -377,7 +377,7 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
 #endif
         } else {
             const fm1_param_t *l = kaskade_layer_param(p);
-            kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI ? k_target : -1, p, l->names || l->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
+            kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI || kaskade_routed() ? k_target : -1, p, l->names || l->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
         }
         groove_project_touch();
     }

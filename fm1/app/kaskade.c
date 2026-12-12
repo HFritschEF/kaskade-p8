@@ -406,8 +406,36 @@ static KA KS void stack_remove(unsigned n)
     for (unsigned i = 0; i < stack_size; ++i) if (stack_n[i] != n) stack_n[k++] = stack_n[i];
     stack_size = k;
 }
+/* Loopstation: jede Spur spielt ihre eigene Klangebene. Alle Stimmen teilen sich die Spuren;
+ * gespielt wird polyphon, unabhängig vom eingestellten Modus. */
+static volatile unsigned k_route, k_live;   /* Routing an; Ebene für Tasten, Arpeggiator und MIDI */
+static KA KS void note_on_l(unsigned n, float vel, unsigned layer)
+{
+    unsigned N = (unsigned)GD.mvoices;
+    if (N > k_cap) N = k_cap;
+    struct voice *v = 0;
+    for (unsigned i = 0; i < N; ++i) if (V[i].gate && V[i].note == n && V[i].layer == layer) { v = &V[i]; break; }
+    for (unsigned i = 0; i < N && !v; ++i) if (!V[i].act) v = &V[i];
+    for (unsigned pass = 0; pass < 2 && !v; ++pass) {
+        uint32_t best = 0;
+        for (unsigned i = 0; i < N; ++i) {
+            struct voice *x = &V[i];
+            if (pass == 0 && x->gate) continue;
+            if (!v || (uint32_t)(k_age - x->age) > best) { best = k_age - x->age; v = x; }
+        }
+    }
+    if (!v) return;
+    v->layer = (uint8_t)layer;
+    start(v, n, vel, 0, 1);
+}
+static KA KS void note_off_l(unsigned n, unsigned layer)
+{
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i)
+        if (V[i].gate && V[i].note == n && V[i].layer == layer) { if (sus) V[i].held = 1; else rel(&V[i]); }
+}
 static KA KS void note_on(unsigned n, float vel)
 {
+    if (k_route) { note_on_l(n, vel, k_live); return; }
     int md = GD.mode;
     if (IS_POLY(md)) {
         unsigned N = (unsigned)GD.mvoices;
@@ -450,6 +478,7 @@ static KA KS void note_on(unsigned n, float vel)
 }
 static KA KS void note_off(unsigned n)
 {
+    if (k_route) { note_off_l(n, k_live); return; }
     int md = GD.mode;
     if (IS_POLY(md)) {
         for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].gate && V[i].note == n) { if (sus) V[i].held = 1; else rel(&V[i]); }
@@ -473,6 +502,21 @@ KA void kaskade_note(unsigned note, unsigned velocity)
     if (note > 127) return;
     if (velocity) note_on(note, (float)velocity / 127.0f); else note_off(note);
 }
+/* Was der Arpeggiator wirklich spielt, für die Aufnahme (Audio → Control) */
+static volatile uint32_t ar_tap[32];
+static volatile unsigned ar_tap_w, ar_tap_r;
+static KA void ar_tapped(unsigned note, unsigned vel)
+{
+    unsigned w = ar_tap_w;
+    if (w - ar_tap_r >= 32U) return;
+    ar_tap[w & 31U] = note | (vel << 8); ar_tap_w = w + 1U;
+}
+int kaskade_arp_take(unsigned *note, unsigned *vel)
+{
+    if (ar_tap_r == ar_tap_w) return 0;
+    uint32_t e = ar_tap[ar_tap_r & 31U]; ar_tap_r = ar_tap_r + 1U;
+    *note = e & 127U; *vel = (e >> 8) & 127U; return 1;
+}
 /* Arpeggiator-Rhythmus: jeder Arp-Anschlag ist ein Schritt; ist der Schritt aus, bleibt
  * die Note stumm (auch ihr Loslassen). Die Notenfolge des Arpeggiators läuft dabei weiter. */
 static uint32_t k_blocks, ar_last;
@@ -485,7 +529,7 @@ KA void kaskade_arp_note(unsigned note, unsigned velocity)
     uint32_t bit = 1U << (note & 31U);
     if (!velocity) {
         if (ar_mute[note >> 5] & bit) { ar_mute[note >> 5] &= ~bit; return; }
-        note_off(note); return;
+        note_off(note); ar_tapped(note, 0); return;
     }
     unsigned len = patch.arp_len >= 1 && patch.arp_len <= 8 ? patch.arp_len : 8;
     /* neu anfangen: auf Wunsch (erste Taste) oder nach über 2 s Stille */
@@ -496,7 +540,7 @@ KA void kaskade_arp_note(unsigned note, unsigned velocity)
     ar_shown = ar_pos; ar_pos = ar_pos + 1U >= len ? 0 : ar_pos + 1U;
     if (!on) { ar_mute[note >> 5] |= bit; return; }
     ar_mute[note >> 5] &= ~bit;
-    note_on(note, (float)velocity / 127.0f);
+    note_on(note, (float)velocity / 127.0f); ar_tapped(note, velocity);
 }
 void kaskade_arp_rhythm(unsigned len, unsigned steps)
 {
@@ -528,6 +572,12 @@ static KA KS void handle(uint32_t e)
     unsigned st = e & 0xf0U, a = (e >> 8) & 127U, b = (e >> 16) & 127U, cmd = e >> 24;
     if (cmd == 1) { all_off(1); return; }               /* Panik */
     if (cmd == 2) { all_off(0); sus = 0; return; }      /* Programmwechsel */
+    if (cmd >= 4 && cmd < 4 + KASKADE_LAYERS) {         /* Loopstation: Note einer Spur */
+        unsigned layer = cmd - 4, on = st == 0x90 && b;
+        if (!k_route && !layer) { if (on) note_on(a, (float)b / 127.0f); else note_off(a); }
+        else if (on) note_on_l(a, (float)b / 127.0f, layer); else note_off_l(a, layer);
+        return;
+    }
     if (cmd == 3) {                                      /* Stimmen-Obergrenze */
         k_cap = e & 7U;
         for (unsigned i = k_cap; i < KASKADE_VOICES; ++i) if (V[i].act) { V[i].gate = V[i].held = 0; V[i].ast = V[i].fst = 3; V[i].kill = 1; }
@@ -548,6 +598,18 @@ static KA KS void handle(uint32_t e)
 }
 /* Ring 0: Control-Task, Ring 1: MIDI-Routing-Task */
 static KC void lane_post(uint32_t e) { push(0, e); }
+/* Loopstation (Control-Task) */
+void kaskade_route(unsigned on, unsigned live_layer)
+{
+    if (live_layer >= KASKADE_LAYERS) live_layer = 0;
+    k_live = live_layer; k_route = on;
+}
+unsigned kaskade_routed(void) { return k_route; }
+void kaskade_loop_note(unsigned layer, unsigned note, unsigned vel)
+{
+    if (layer >= KASKADE_LAYERS || note > 127) return;
+    lane_post(((4U + layer) << 24) | ((vel & 127U) << 16) | (note << 8) | (vel ? 0x90U : 0x80U));
+}
 KC void kaskade_post(unsigned lane, const uint8_t *m, size_t n)
 {
     if (!m || !n || m[0] < 0x80 || m[0] >= 0xf0) return;
@@ -692,7 +754,7 @@ KA void kaskade_render_add(int32_t *output)
     if (!any && GD.fx == 0 && GD.dmix == 0.0f) { active_mask = 0; return; }
     /* LFOs je benutzter Ebene (Steuerrate über den ganzen Block) */
 #if KASKADE_HAS_MULTI
-    unsigned nl = GD.mode == KASKADE_MULTI ? (unsigned)GD.mvoices : 1U;
+    unsigned nl = k_route ? 4U : GD.mode == KASKADE_MULTI ? (unsigned)GD.mvoices : 1U;
 #else
     const unsigned nl = 1U;
 #endif

@@ -336,7 +336,10 @@ enum { GROOVE_TUNING_OFFSET = GROOVE_FLASH_BYTES - 4096,
        GROOVE_KASKADE_OFFSET = GROOVE_LIBRARY_OFFSET - 3 * 4096,  /* 16 Projekte + eigene Kaskade-Klänge */
        /* überschriebene Werk-Presets: 17 Sektoren zu je 8 (bis 136 Presets) */
        GROOVE_KASKADE_FACTORY_OFFSET = GROOVE_KASKADE_OFFSET - 17 * 4096,
-       GROOVE_SAMPLE_LIMIT = GROOVE_KASKADE_FACTORY_OFFSET - GROOVE_SAMPLE_OFFSET };
+       GROOVE_LOOP_OFFSET = GROOVE_KASKADE_FACTORY_OFFSET - 16 * 2 * 4096,   /* Loopstation: 2 Sektoren je Projekt */
+       GROOVE_SAMPLE_LIMIT = GROOVE_LOOP_OFFSET - GROOVE_SAMPLE_OFFSET };
+int loopstation_store(unsigned slot);   /* Synth-Modus: Loops im Projektplatz */
+int loopstation_load(unsigned slot);
 /* Finish any committed shared journal before starting a new transaction. */
 int groove_storage_prepare(void);
 void groove_samples_init(void);

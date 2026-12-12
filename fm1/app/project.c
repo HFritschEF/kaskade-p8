@@ -582,6 +582,9 @@ int groove_project_save_slot(unsigned slot)
         }
         groove_project_clean();
         (void)kaskade_store(slot); /* Kaskade-Klang dieses Projektplatzes */
+#if KASKADE_SYNTH
+        (void)loopstation_store(slot);
+#endif
     }
     return r;
 }
@@ -621,6 +624,9 @@ int groove_project_load_slot(unsigned slot)
     if (!r) {
         groove_project_clean();
         (void)kaskade_load(slot);
+#if KASKADE_SYNTH
+        (void)loopstation_load(slot);
+#endif
     }
     if (r != FM1_FLASH_BUSY) dx7_fixup();
     return r;

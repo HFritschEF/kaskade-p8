@@ -47,16 +47,18 @@ Wegen der Rechenleistung: höchstens 6 Stimmen, kein Oversampling, einfacheres L
 GitHub Actions (`.github/workflows/fm1-firmware.yml`) baut unter Windows mit der JieLi-Toolchain 2.5.3 (aus dem Installer entpackt) und liefert als Artefakt „Kaskade-FM1-Firmware“ die `FM1-Official-Open-Source.html` (Workbench mit Firmware, Simulator und Original-Firmware V15) sowie die `.fwsc`.
 Browser-Simulator unter Linux/Mac: `FM1_WASI_SDK=/pfad/wasi-sdk-27 tools/kaskade/build-web-linux.sh` → `build/preview/index.html`.
 
-### Phrasen-Recorder (Synth-Modus)
-- **REC tippen:** bereit, die erste gespielte Note startet die Aufnahme.
-- **REC nochmal tippen:** die Schleife läuft; ihre Länge wird auf ganze Schläge gerundet und folgt dem Tempo.
-- **REC tippen, während sie läuft:** Overdub an/aus (dazuspielen).
-- **Metronom:** Ab REC (bereit), beim Aufnehmen und beim Overdub zeigt die Kopfzeile vier Felder für den 4er-Takt
-  (die Eins hell); PLAY und SEQ blitzen auf jedem Schlag, auf der Eins auch OCT - und OCT +.
-  Die Aufnahme beginnt auf dem Metronom-Schlag, der der ersten Note am nächsten liegt.
-- **PLAY:** Schleife anhalten / von vorn starten. **REC 1 s halten:** Schleife löschen.
-- Aufgenommen werden die Tasten und MIDI-Noten auf dem Kaskade-Kanal (mit Anschlag), höchstens 640 Ereignisse.
-  Die Schleife liegt nur im Arbeitsspeicher und wird nicht mit SAVE gespeichert.
+### Loopstation (Synth-Modus)
+4 Spuren, jede mit eigenem Klang. **SEQ** öffnet die Seite LOOPS (dort tippt SEQ das Tempo).
+- **K1 TRACK** (oder SELECT) wählt die Spur. Tasten, Arpeggiator und MIDI spielen die gewählte Spur;
+  **PRESETS** und alle Klangseiten ändern nur deren Klang. Effekte, Delay und Modus gelten für alle.
+- **REC** auf leerer Spur: aufnehmen. Die erste Spur beginnt mit der ersten Note (Metronom läuft schon),
+  REC am Ende legt die Grundlänge in ganzen Schlägen fest. Weitere Spuren nehmen sofort auf und werden
+  beim zweiten REC auf 1–8 × Grundlänge gerundet.
+- **REC** auf Spur mit Inhalt: Overdub an/aus. **K4 UNDO** nimmt den letzten Take der Spur zurück.
+- **K2 MUTE**, **K3 SOLO** (rechts an, links aus). **REC 1 s halten**: Spur löschen.
+- **PLAY**: alle Loops anhalten / von vorn. **SAVE** speichert die Loops mit dem Projekt.
+- Mit Arpeggiator wird aufgenommen, was er spielt. Höchstens 960 Ereignisse insgesamt.
+- Sind Spuren 2–4 im Spiel, spielt Kaskade polyphon (Mono/Unison wirken dann nicht); die 6 Stimmen teilen sich alle Spuren.
 
 ### Arpeggiator-Rhythmus (Synth-Modus)
 ARP halten öffnet die Einstellungen; mit ALGORITHM zur dritten Seite **RHYTHM**.

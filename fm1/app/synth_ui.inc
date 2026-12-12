@@ -8,15 +8,15 @@
  *   ALGORITHM     Seite, K1–K4 die vier Werte, SELECT Stimme (ALL/V1–V6), PRESETS Klang
  *   HOME          Programmliste    EDIT  Oszillatoren    SCL  Filter
  *   ENV           Filter-/Amp-Hüllkurve    LFO  LFO      FX   Mod-FX / Delay
- *   GLO           eigene Klänge (USER)     SEQ  Tempo tippen
+ *   GLO           eigene Klänge (USER)     SEQ  Loopstation (dort: Tempo tippen)
  *   ARP           Arpeggiator an/aus, halten: Einstellungen (3 Seiten mit ALGORITHM:
  *                 Noten, Swing/Hold, Rhythmus mit 8 Schritten wie beim microKORG)
  *   SAVE          Klang, Arpeggiator und Tempo dauerhaft speichern
  *   PLAY          Takt starten/stoppen (für Arpeggiator mit MIDI-Clock)
- *   REC           Phrasen-Recorder: tippen = bereit, die erste Note startet die Aufnahme,
- *                 nochmal tippen = Schleife läuft (Länge auf ganze Schläge gerundet).
- *                 Während sie läuft: tippen = Overdub an/aus. 1 s halten = Schleife löschen.
- *                 PLAY hält die Schleife an bzw. startet sie von vorn.
+ *   REC           Loopstation, gewählte Spur: leer = aufnehmen (erste Spur: ab der ersten Note),
+ *                 nochmal = Schleife; mit Inhalt = Overdub an/aus. 1 s halten = Spur löschen.
+ *                 PLAY hält alle Loops an bzw. startet sie von vorn. Seite LOOPS (SEQ):
+ *                 K1 Spur, K2 Stumm, K3 Solo, K4 Undo, PRESETS Klang der Spur.
  *   HOME + REC    2 s halten: Bildschirm und alle Lichter aus (Kaskade spielt weiter),
  *                 nochmal 2 s: wieder an. Im Dunkeln wirken nur Tasten und MASTER. */
 #if KASKADE_SYNTH
@@ -32,23 +32,29 @@ static void synth_keep(void)
     (void)fm1_ble_scan(); (void)fm1_ble_connect(0); (void)fm1_ble_disconnect(); (void)fm1_ble_get_device(0, &d);
     fm1_bluetooth_get_status(&b); (void)fm1_ble_set_role(FM1_BLE_PERIPHERAL); (void)fm1_bluetooth_configure(0);
 }
-/* ---- Phrasen-Recorder ----
- * Merkt sich die gespielten Tasten (und MIDI-Noten auf dem Kaskade-Kanal) mit ihrer Zeit in
- * Schlag-Bruchteilen. Die Schleife folgt so dem Tempo und dem Delay. Nur im Arbeitsspeicher. */
-enum { LP_EMPTY, LP_ARMED, LP_REC, LP_PLAY, LP_DUB, LP_STOP };
-enum { LP_EVENTS = 640, LP_TPB = 480 };          /* Ereignisse, Ticks pro Schlag */
-static uint32_t lp_t[LP_EVENTS];
-static uint8_t lp_n[LP_EVENTS], lp_v[LP_EVENTS];   /* Note, Anschlag (0 = loslassen) */
-static uint32_t lp_on_t[128];                      /* Aufnahmezeit der gehaltenen Note */
-static uint32_t lp_rec_on[4], lp_sound[4];         /* gehaltene Aufnahme-Noten, klingende Schleifen-Noten */
-static unsigned lp_state, lp_count, lp_full, lp_len;
-static float lp_pos;
-static uint32_t lp_ms;
+/* ---- Loopstation: 4 Spuren, jede mit eigener Klangebene ----
+ * Gespeichert werden Noten (Tasten, MIDI auf dem Kaskade-Kanal, bei Arpeggiator dessen Noten)
+ * mit Zeit in Schlag-Bruchteilen; die Schleifen folgen dem Tempo. Die erste Spur legt die
+ * Grundlänge fest, weitere sind 1–8 mal so lang. Jeder Aufnahmedurchgang ist ein „Take“,
+ * UNDO nimmt den letzten Take einer Spur zurück. Mit SAVE landen die Loops im Projektplatz. */
+enum { LS_TRACKS = 4, LS_EVENTS = 960, LP_TPB = 480 };
+enum { LS_IDLE, LS_ARMED, LS_REC, LS_DUB };
+struct ls_ev { int32_t t; uint8_t note, vel, trk, take; };
+struct ls_track { uint32_t len; int32_t off; uint8_t take, mute, solo, used; };
+static struct ls_ev ls_ev[LS_EVENTS];
+static struct ls_track ls_tr[LS_TRACKS];
+static unsigned ls_count, ls_full, ls_run, ls_sel, ls_mode, ls_rt;
+static uint32_t ls_base;                 /* Grundlänge in Ticks, 0 = keine Loops */
+static float ls_g;                       /* globale Position in Ticks */
+static int32_t ls_cs;                    /* REC: globale Zeit, die Zeit 0 der Spur ist */
+static uint32_t ls_ms;
+static int32_t ls_on_t[128];
+static uint32_t ls_rec_on[4], ls_sound[LS_TRACKS][4];
 static volatile uint32_t lp_midi_q[16];
 static volatile unsigned lp_midi_w, lp_midi_r;
 #define LP_BIT(a, n) ((a)[(n) >> 5] & (1U << ((n) & 31U)))
 #define LP_SET(a, n, on) ((on) ? ((a)[(n) >> 5] |= 1U << ((n) & 31U)) : ((a)[(n) >> 5] &= ~(1U << ((n) & 31U))))
-/* Vom MIDI-Empfang: Note für Kaskade (nur Zeiger weiterreichen, keine Arbeit hier) */
+/* Vom MIDI-Empfang: Note für Kaskade (nur weiterreichen, keine Arbeit hier) */
 void synth_loop_midi(uint8_t status, uint8_t note, uint8_t vel)
 {
     unsigned w = lp_midi_w;
@@ -57,116 +63,253 @@ void synth_loop_midi(uint8_t status, uint8_t note, uint8_t vel)
     lp_midi_q[w & 15U] = note | ((uint32_t)(on ? vel : 0) << 8);
     lp_midi_w = w + 1U;
 }
-static void lp_insert(uint32_t t, unsigned note, unsigned vel)
+static unsigned ls_any(void) { for (unsigned t = 0; t < LS_TRACKS; ++t) if (ls_tr[t].used) return 1; return 0; }
+static unsigned ls_audible(unsigned t)
 {
-    if (lp_count >= LP_EVENTS) { lp_full = 1; return; }
-    unsigned i = lp_count;
-    while (i && lp_t[i - 1] > t) { lp_t[i] = lp_t[i - 1]; lp_n[i] = lp_n[i - 1]; lp_v[i] = lp_v[i - 1]; --i; }
-    lp_t[i] = t; lp_n[i] = (uint8_t)note; lp_v[i] = (uint8_t)vel; ++lp_count;
+    unsigned solo = 0;
+    for (unsigned i = 0; i < LS_TRACKS; ++i) solo |= ls_tr[i].solo && ls_tr[i].used;
+    return ls_tr[t].used && !ls_tr[t].mute && (!solo || ls_tr[t].solo);
 }
-/* Eine gespielte Note (live) in die Aufnahme bzw. den Overdub übernehmen */
+static float ls_tpos(unsigned t, float g)
+{
+    float len = (float)ls_tr[t].len, d = g - (float)ls_tr[t].off;
+    if (len <= 0) return 0;
+    d -= (float)(int)(d / len) * len;
+    return d < 0 ? d + len : d;
+}
+static void ls_insert(int32_t t, unsigned note, unsigned vel, unsigned trk, unsigned take)
+{
+    if (ls_count >= LS_EVENTS) { ls_full = 1; return; }
+    unsigned i = ls_count++;
+    while (i && ls_ev[i - 1].t > t) { ls_ev[i] = ls_ev[i - 1]; --i; }
+    ls_ev[i].t = t; ls_ev[i].note = (uint8_t)note; ls_ev[i].vel = (uint8_t)vel; ls_ev[i].trk = (uint8_t)trk; ls_ev[i].take = (uint8_t)take;
+}
+static void ls_sort(void)
+{
+    for (unsigned i = 1; i < ls_count; ++i) {
+        struct ls_ev e = ls_ev[i]; unsigned j = i;
+        while (j && ls_ev[j - 1].t > e.t) { ls_ev[j] = ls_ev[j - 1]; --j; }
+        ls_ev[j] = e;
+    }
+}
+static void ls_silence(unsigned t)
+{
+    for (unsigned n = 0; n < 128; ++n) if (LP_BIT(ls_sound[t], n)) kaskade_loop_note(t, n, 0);
+    memset(ls_sound[t], 0, sizeof ls_sound[t]);
+}
+static void ls_drop(unsigned t, int take)   /* take < 0: alle Ereignisse der Spur */
+{
+    unsigned j = 0;
+    for (unsigned i = 0; i < ls_count; ++i)
+        if (!(ls_ev[i].trk == t && (take < 0 || ls_ev[i].take == take))) ls_ev[j++] = ls_ev[i];
+    ls_count = j; ls_full = 0;
+}
+static void ls_empty_check(void)
+{
+    if (ls_any()) return;
+    ls_base = 0; ls_run = 0; ls_g = 0;
+}
+/* Eine gespielte Note in die laufende Aufnahme */
 static void lp_note(unsigned note, unsigned vel, uint32_t now)
 {
+    (void)now;
     if (note > 127) return;
-    if (lp_state == LP_ARMED && vel) {
-        /* Die Aufnahme beginnt auf dem Schlag des Metronoms, der der ersten Note am nächsten liegt */
-        float beat = (float)(int)((lp_pos + LP_TPB / 2) / LP_TPB) * LP_TPB;
-        lp_state = LP_REC; lp_pos -= beat; lp_count = lp_full = 0; (void)now;
+    if (ls_mode == LS_ARMED && vel) {
+        /* erste Spur: beginnt auf dem Metronom-Schlag, der der ersten Note am nächsten liegt */
+        float beat = (float)(int)((ls_g + LP_TPB / 2) / LP_TPB) * LP_TPB;
+        ls_g -= beat; ls_mode = LS_REC; ls_cs = 0; ls_run = 1;
     }
-    if (lp_state != LP_REC && lp_state != LP_DUB) return;
-    uint32_t t = lp_pos < 0 ? 0 : (uint32_t)lp_pos;
+    if (ls_mode != LS_REC && ls_mode != LS_DUB) return;
+    struct ls_track *tr = &ls_tr[ls_rt];
+    int32_t t = ls_mode == LS_REC ? (int32_t)(ls_g - (float)ls_cs) : (int32_t)ls_tpos(ls_rt, ls_g);
     if (vel) {
-        if (lp_count + 2U > LP_EVENTS) { lp_full = 1; return; }  /* Platz für das Loslassen lassen */
-        lp_insert(t, note, vel); lp_on_t[note] = t; LP_SET(lp_rec_on, note, 1);
-    } else if (LP_BIT(lp_rec_on, note)) {
-        LP_SET(lp_rec_on, note, 0);
-        if (lp_state == LP_DUB && t < lp_on_t[note]) t = lp_len - 1U;   /* über das Ende gehalten */
-        lp_insert(t, note, 0);
+        if (ls_count + 2U > LS_EVENTS) { ls_full = 1; return; }   /* Platz für das Loslassen lassen */
+        ls_insert(t, note, vel, ls_rt, tr->take); ls_on_t[note] = t; LP_SET(ls_rec_on, note, 1);
+    } else if (LP_BIT(ls_rec_on, note)) {
+        LP_SET(ls_rec_on, note, 0);
+        if (ls_mode == LS_DUB && t < ls_on_t[note]) t = (int32_t)tr->len - 1;   /* über das Ende gehalten */
+        ls_insert(t, note, 0, ls_rt, tr->take);
     }
 }
-static void lp_silence(void)
+/* Wiedergabe einer Spur im Fenster (a, b] ihrer eigenen Zeit */
+static void ls_span(unsigned t, float a, float b)
 {
-    unsigned ch = groove_midi_input_channel(track);
-    for (unsigned n = 0; n < 128; ++n)
-        if (LP_BIT(lp_sound, n)) (void)post((uint8_t)(0x80 + ch), (uint8_t)n, 0, 3);
-    memset(lp_sound, 0, sizeof lp_sound);
-}
-static void lp_clear(void)
-{
-    lp_silence();
-    lp_state = LP_EMPTY; lp_count = lp_len = lp_full = 0; memset(lp_rec_on, 0, sizeof lp_rec_on);
-}
-/* Wiedergabe: alle Ereignisse im Fenster (a, b] spielen */
-static void lp_span(float a, float b, unsigned ch)
-{
-    for (unsigned i = 0; i < lp_count; ++i) {
-        float t = (float)lp_t[i];
-        if (t <= a || t > b) continue;
-        unsigned n = lp_n[i];
-        if (lp_v[i]) {
-            if (LP_BIT(lp_sound, n)) (void)post((uint8_t)(0x80 + ch), (uint8_t)n, 0, 3);
-            (void)post((uint8_t)(0x90 + ch), (uint8_t)n, lp_v[i], 3); LP_SET(lp_sound, n, 1);
-        } else if (LP_BIT(lp_sound, n)) { (void)post((uint8_t)(0x80 + ch), (uint8_t)n, 0, 3); LP_SET(lp_sound, n, 0); }
+    for (unsigned i = 0; i < ls_count; ++i) {
+        const struct ls_ev *e = &ls_ev[i];
+        if (e->trk != t) continue;
+        float x = (float)e->t;
+        if (x <= a || x > b) continue;
+        unsigned n = e->note;
+        if (e->vel) {
+            if (LP_BIT(ls_sound[t], n)) kaskade_loop_note(t, n, 0);
+            kaskade_loop_note(t, n, e->vel); LP_SET(ls_sound[t], n, 1);
+        } else if (LP_BIT(ls_sound[t], n)) { kaskade_loop_note(t, n, 0); LP_SET(ls_sound[t], n, 0); }
     }
 }
-/* Erste Aufnahme abschließen: Länge auf ganze Schläge, offene Noten schließen */
-static void lp_finish(void)
+/* Aufnahme einer Spur abschließen: Länge festlegen, Zeiten in die Schleife falten */
+static void ls_finish(void)
 {
-    if (!lp_count) { lp_clear(); return; }
-    unsigned beats = ((uint32_t)lp_pos + LP_TPB / 2U) / LP_TPB;
-    if (!beats) beats = 1;
-    lp_len = beats * LP_TPB;
-    unsigned j = 0;
-    for (unsigned i = 0; i < lp_count; ++i) {
-        if (lp_t[i] >= lp_len) { if (lp_v[i]) continue; lp_t[i] = lp_len - 1U; }
-        lp_t[j] = lp_t[i]; lp_n[j] = lp_n[i]; lp_v[j] = lp_v[i]; ++j;
+    unsigned t = ls_rt; struct ls_track *tr = &ls_tr[t];
+    unsigned have = 0;
+    for (unsigned i = 0; i < ls_count; ++i) have |= ls_ev[i].trk == t;
+    ls_mode = LS_IDLE;
+    if (!have) { memset(tr, 0, sizeof *tr); memset(ls_rec_on, 0, sizeof ls_rec_on); ls_empty_check(); return; }
+    float span = ls_g - (float)ls_cs;
+    uint32_t len; unsigned first = !ls_base;
+    if (!ls_base) {
+        unsigned beats = (unsigned)((span + LP_TPB / 2) / LP_TPB);
+        if (!beats) beats = 1;
+        ls_base = len = beats * LP_TPB;
+    } else {
+        int m = (int)((span + (float)ls_base / 2) / (float)ls_base);
+        m = m < 1 ? 1 : m > 8 ? 8 : m;
+        len = (uint32_t)m * ls_base;
     }
-    lp_count = j;
-    /* noch gehaltene oder abgeschnittene Noten: am Ende loslassen */
-    uint32_t open[4] = {0};
-    for (unsigned i = 0; i < lp_count; ++i) LP_SET(open, lp_n[i], lp_v[i] != 0);
-    for (unsigned n = 0; n < 128; ++n) if (LP_BIT(open, n)) lp_insert(lp_len - 1U, n, 0);
-    memset(lp_rec_on, 0, sizeof lp_rec_on);
-    lp_state = LP_PLAY;
-    /* REC etwas zu spät getippt: die Noten vom Schleifenanfang sofort nachspielen
-     * (bis eine Sechzehntel), sonst fehlt im ersten Durchgang die Eins */
-    if (lp_pos >= (float)lp_len) {
-        lp_pos -= (float)lp_len;
-        if (lp_pos < LP_TPB / 4) lp_span(-1.0f, lp_pos, groove_midi_input_channel(track));
+    tr->len = len; tr->off = ls_cs; tr->used = 1;
+    /* noch gehaltene Noten: an der aktuellen Stelle loslassen */
+    int32_t now_t = (int32_t)span;
+    for (unsigned n = 0; n < 128; ++n) if (LP_BIT(ls_rec_on, n)) {
+        int32_t x = now_t; if ((((x % (int32_t)len) + (int32_t)len) % (int32_t)len) == (((ls_on_t[n] % (int32_t)len) + (int32_t)len) % (int32_t)len)) x = ls_on_t[n] + (int32_t)len - 1;
+        ls_insert(x, n, 0, t, tr->take);
     }
+    memset(ls_rec_on, 0, sizeof ls_rec_on);
+    for (unsigned i = 0; i < ls_count; ++i) if (ls_ev[i].trk == t) {
+        int32_t x = ls_ev[i].t % (int32_t)len; ls_ev[i].t = x < 0 ? x + (int32_t)len : x;
+    }
+    ls_sort();
+    /* erste Spur, REC etwas zu spät getippt: die Noten vom Anfang sofort nachspielen */
+    if (first && span >= (float)len && span - (float)len < LP_TPB / 4 && ls_audible(t))
+        ls_span(t, -1.0f, span - (float)len);
+}
+static void ls_start(void)   /* alle Spuren von vorn */
+{
+    ls_g = 0; ls_run = 1;
+    for (unsigned t = 0; t < LS_TRACKS; ++t) ls_tr[t].off = 0;
+}
+static void ls_stop(void)
+{
+    if (ls_mode == LS_REC) ls_finish();
+    if (ls_mode == LS_DUB) ls_mode = LS_IDLE;
+    ls_run = 0; memset(ls_rec_on, 0, sizeof ls_rec_on);
+    for (unsigned t = 0; t < LS_TRACKS; ++t) ls_silence(t);
 }
 static void lp_run(uint32_t now, unsigned bpm)
 {
-    uint32_t dt = now - lp_ms; lp_ms = now;
+    uint32_t dt = now - ls_ms; ls_ms = now;
     if (dt > 200U) dt = 200U;                       /* nach einer Pause nicht nachholen */
-    if (lp_state != LP_REC && lp_state != LP_PLAY && lp_state != LP_DUB && lp_state != LP_ARMED) return;
-    float a = lp_pos, b = a + (float)dt * (float)(bpm ? bpm : 120U) * ((float)LP_TPB / 60000.0f);
-    lp_pos = b;
-    if (lp_state == LP_ARMED) { if (lp_pos >= 64.0f * LP_TPB) lp_pos -= 64.0f * LP_TPB; return; }
-    if (lp_state == LP_REC) {
-        if (b >= 960.0f * LP_TPB) lp_finish();     /* höchstens 960 Schläge */
-        return;
+    if (!ls_run && ls_mode != LS_ARMED) return;
+    float a = ls_g, d = (float)dt * (float)(bpm ? bpm : 120U) * ((float)LP_TPB / 60000.0f), b = a + d;
+    ls_g = b;
+    if (ls_mode == LS_ARMED && !ls_base) { if (ls_g >= 64.0f * LP_TPB) ls_g -= 64.0f * LP_TPB; return; }
+    if (ls_mode == LS_REC && b - (float)ls_cs >= 960.0f * LP_TPB) ls_finish();   /* höchstens 960 Schläge */
+    for (unsigned t = 0; t < LS_TRACKS; ++t) {
+        if (!ls_tr[t].used || !ls_audible(t)) continue;
+        float pa = ls_tpos(t, a), len = (float)ls_tr[t].len, pb = pa + d;
+        if (pb >= len) { ls_span(t, pa, len); ls_span(t, -1.0f, pb - len); }
+        else ls_span(t, pa, pb);
     }
-    unsigned ch = groove_midi_input_channel(track);
-    if (b >= (float)lp_len) {
-        lp_span(a, (float)lp_len, ch);
-        b -= (float)lp_len; lp_pos = b;
-        lp_span(-1.0f, b, ch);
-    } else lp_span(a, b, ch);
 }
 /* Optisches Metronom beim Aufnehmen und Overdub: Schlag im 4er-Takt, Blitz im ersten Viertel */
 static int lp_metro(unsigned *beat, unsigned *flash)
 {
-    if (lp_state != LP_ARMED && lp_state != LP_REC && lp_state != LP_DUB) return 0;
-    float p = lp_pos < 0 ? lp_pos + 4.0f * LP_TPB : lp_pos;
+    float p;
+    if (ls_mode == LS_ARMED) p = ls_g;
+    else if (ls_mode == LS_REC) p = ls_g - (float)ls_cs;
+    else if (ls_mode == LS_DUB) p = ls_tpos(ls_rt, ls_g);
+    else return 0;
+    if (p < 0) p += 4.0f * LP_TPB;
     unsigned b = (unsigned)(p / LP_TPB);
     *beat = b & 3U; *flash = p - (float)b * LP_TPB < LP_TPB / 4;
     return 1;
 }
-static void lp_play_toggle(void)
+/* Tasten, Arpeggiator und MIDI spielen die gewählte Spur; Routing nur, wenn mehr als Spur 1 im Spiel ist */
+static void ls_route(void)
 {
-    if (lp_state == LP_PLAY || lp_state == LP_DUB) { lp_silence(); memset(lp_rec_on, 0, sizeof lp_rec_on); lp_state = LP_STOP; }
-    else if (lp_state == LP_STOP) { lp_state = LP_PLAY; lp_pos = -0.5f; }
+    unsigned on = ls_sel != 0;
+    for (unsigned t = 1; t < LS_TRACKS; ++t) on |= ls_tr[t].used;
+    static unsigned was;
+    kaskade_route(on, ls_sel);
+    if (on) k_target = (int)ls_sel; else if (was) k_target = -1;
+    was = on;
+}
+/* REC getippt */
+static const char *ls_rec_tap(void)
+{
+    struct ls_track *tr = &ls_tr[ls_sel];
+    if (ls_mode == LS_ARMED) { ls_mode = LS_IDLE; ls_g = 0; return "REC CANCELLED"; }
+    if (ls_mode == LS_REC) { ls_finish(); return ls_tr[ls_rt].used ? "LOOP - REC: OVERDUB  HOLD REC: CLEAR" : "NOTHING RECORDED"; }
+    if (ls_mode == LS_DUB) { ls_mode = LS_IDLE; memset(ls_rec_on, 0, sizeof ls_rec_on); return "OVERDUB OFF"; }
+    ls_rt = ls_sel; memset(ls_rec_on, 0, sizeof ls_rec_on);
+    if (!ls_base) { ls_mode = LS_ARMED; ls_g = 0; ls_count = 0; memset(ls_tr, 0, sizeof ls_tr); ls_tr[ls_sel].take = 1; return "REC READY - FIRST NOTE STARTS"; }
+    if (!ls_run) ls_start();
+    if (!tr->used) {
+        /* neue Spur: Zeit 0 auf der nächstgelegenen Grenze der Grundlänge */
+        ls_cs = (int32_t)((ls_g + (float)ls_base / 2) / (float)ls_base) * (int32_t)ls_base;
+        tr->take = 1; tr->len = 0; ls_mode = LS_REC;
+        return "REC - TAP REC AT THE END";
+    }
+    if (tr->take >= 250) return "TOO MANY TAKES - UNDO FIRST";
+    ++tr->take; ls_mode = LS_DUB;
+    return "OVERDUB - PLAY ALONG";
+}
+static const char *ls_clear(unsigned t)
+{
+    if (ls_mode != LS_IDLE && ls_rt == t) { ls_mode = LS_IDLE; memset(ls_rec_on, 0, sizeof ls_rec_on); }
+    ls_silence(t); ls_drop(t, -1); memset(&ls_tr[t], 0, sizeof ls_tr[t]); ls_empty_check();
+    return "TRACK CLEARED";
+}
+static const char *ls_undo(unsigned t)
+{
+    struct ls_track *tr = &ls_tr[t];
+    if (!tr->used || !tr->take) return "NOTHING TO UNDO";
+    if (ls_mode == LS_DUB && ls_rt == t) { ls_mode = LS_IDLE; memset(ls_rec_on, 0, sizeof ls_rec_on); }
+    if (ls_mode == LS_REC && ls_rt == t) return "FINISH REC FIRST";
+    ls_silence(t); ls_drop(t, tr->take);
+    if (--tr->take == 0) { memset(tr, 0, sizeof *tr); ls_empty_check(); return "TRACK EMPTY"; }
+    unsigned have = 0;
+    for (unsigned i = 0; i < ls_count; ++i) have |= ls_ev[i].trk == t;
+    if (!have) { memset(tr, 0, sizeof *tr); ls_empty_check(); return "TRACK EMPTY"; }
+    return "LAST TAKE UNDONE";
+}
+/* Speichern im Projektplatz: 2 Sektoren je Platz unterhalb der Werk-Preset-Kopien */
+#define LS_MAGIC 0x3153454cU   /* "LES1" */
+struct ls_head { uint32_t magic, crc, count, base; struct ls_track tr[LS_TRACKS]; };
+_Static_assert(sizeof(struct ls_head) + sizeof ls_ev <= 2U * FM1_FLASH_SECTOR_BYTES, "loop record");
+static uint32_t ls_crc(const struct ls_head *h)
+{
+    uint32_t c = groove_crc32(~0U, &h->count, sizeof *h - 8U);
+    return ~groove_crc32(c, ls_ev, h->count * sizeof ls_ev[0]);
+}
+int loopstation_store(unsigned slot)
+{
+    if (slot >= GROOVE_PROJECT_SLOTS) return -1;
+    if (ls_mode == LS_REC) ls_finish();
+    uint32_t addr = GROOVE_LOOP_OFFSET + slot * 2U * FM1_FLASH_SECTOR_BYTES;
+    struct ls_head h; memset(&h, 0, sizeof h);
+    h.magic = LS_MAGIC; h.count = ls_count; h.base = ls_base; memcpy(h.tr, ls_tr, sizeof h.tr);
+    h.crc = ls_crc(&h);
+    int r = fm1_flash_erase(addr);
+    if (!r) r = fm1_flash_erase(addr + FM1_FLASH_SECTOR_BYTES);
+    if (!r) r = fm1_flash_write(addr, &h, sizeof h);
+    if (!r && ls_count) r = fm1_flash_write(addr + sizeof h, ls_ev, ls_count * sizeof ls_ev[0]);
+    return r;
+}
+int loopstation_load(unsigned slot)
+{
+    if (slot >= GROOVE_PROJECT_SLOTS) return -1;
+    for (unsigned t = 0; t < LS_TRACKS; ++t) ls_silence(t);
+    ls_mode = LS_IDLE; ls_run = 0; ls_g = 0;
+    uint32_t addr = GROOVE_LOOP_OFFSET + slot * 2U * FM1_FLASH_SECTOR_BYTES;
+    struct ls_head h;
+    int r = fm1_flash_read(addr, &h, sizeof h);
+    if (!r && (h.magic != LS_MAGIC || h.count > LS_EVENTS)) r = -1;
+    if (!r && h.count) r = fm1_flash_read(addr + sizeof h, ls_ev, h.count * sizeof ls_ev[0]);
+    if (!r && h.crc != ls_crc(&h)) r = -1;
+    if (r) { ls_count = 0; ls_base = 0; memset(ls_tr, 0, sizeof ls_tr); }
+    else { ls_count = h.count; ls_base = h.base; memcpy(ls_tr, h.tr, sizeof ls_tr); }
+    ls_full = 0; ls_sel = 0;
+    for (unsigned t = 0; t < LS_TRACKS; ++t) ls_tr[t].off = 0;
+    return r;
 }
 static unsigned k_find(const char *title)
 {
@@ -196,14 +339,21 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
 {
     if (paint_rendering && paint_top >= 30) return;
     unsigned arp = groove_arp_enabled(track) != 0, dirty = groove_project_dirty() != 0;
-    unsigned lpb = lp_len ? (unsigned)(lp_pos < 0 ? 0 : lp_pos) * 40U / lp_len : 0;
-    unsigned lbeats = lp_state == LP_REC ? (lp_pos < 0 ? 0U : (unsigned)lp_pos / LP_TPB) + 1U : lp_len / LP_TPB;
+    /* Loop-Anzeige der gewählten Spur: Zustand, Schläge, Laufbalken */
+    const struct ls_track *st = &ls_tr[ls_sel];
+    unsigned recsel = ls_mode != LS_IDLE && ls_rt == ls_sel;
+    unsigned lstate = recsel ? (ls_mode == LS_ARMED ? 1U : ls_mode == LS_REC ? 2U : 4U)
+                    : st->used ? (!ls_run ? 5U : ls_audible(ls_sel) ? 3U : 6U) : ls_base ? 7U : 0U;
+    float rp = ls_mode == LS_REC && recsel ? ls_g - (float)ls_cs : 0;
+    unsigned lpb = st->used && st->len ? (unsigned)(ls_tpos(ls_sel, ls_g) * 40.0f / (float)st->len) : 0;
+    unsigned lbeats = lstate == 2 ? (rp < 0 ? 0U : (unsigned)rp / LP_TPB) + 1U : st->len / LP_TPB;
     uint32_t sig = v->tempo | ((uint32_t)v->playing << 10) | (arp << 11) | (dirty << 12) |
                    ((uint32_t)(octave + 2) << 13) | ((uint32_t)v->clock_mode << 16) |
-                   ((uint32_t)lp_state << 17) | ((uint32_t)lpb << 20) | ((uint32_t)(lbeats & 255U) << 26) | (lp_full << 25);
+                   ((uint32_t)lstate << 17) | ((uint32_t)lpb << 20) | ((uint32_t)(lbeats & 255U) << 26) | (ls_full << 25);
+    sig ^= (ls_sel + 1U) * 0x45d9f3bU;
     unsigned mb = 0, mf = 0, metro = lp_metro(&mb, &mf);
     sig ^= metro ? (((mb << 1) | mf) + 1U) << 28 : 0;
-    sig ^= lp_state == LP_ARMED ? ((frame_time / 250U) & 1U) << 31 : 0;
+    sig ^= lstate == 1 ? ((frame_time / 250U) & 1U) << 31 : 0;
     int bars = synth_battery_bars();
     unsigned bl_blink = bars == 0 && ((frame_time / 500U) & 1U);
     sig ^= (uint32_t)(bars + 2 + 5 * (int)bl_blink) * 0x9e3779b9U;
@@ -225,21 +375,23 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
         o[4] = octave < 0 ? '-' : '+'; o[5] = (char)('0' + (octave < 0 ? -octave : octave));
         text(76, 18, o, 1, K_CREAM, BACK);
     }
-    if (lp_state) {
-        static const char *const names[] = {"", "REC?", "REC", "LOOP", "DUB", "LOOP"};
-        static const uint16_t cols[] = {0, 0xf862, 0xf862, 0xf79a, 0xfd20, 0x9490};
-        int on = lp_state != LP_ARMED || !((frame_time / 250U) & 1U);
-        text(122, 4, names[lp_state], 1, on ? cols[lp_state] : PANEL, BACK);
-        if (lp_state != LP_ARMED) {
+    if (lstate) {
+        static const char *const names[] = {"", "REC?", "REC", "PLAY", "DUB", "STOP", "MUTE", "EMPTY"};
+        static const uint16_t cols[] = {0, 0xf862, 0xf862, 0xf79a, 0xfd20, 0x9490, 0x9490, 0x9490};
+        int on = lstate != 1 || !((frame_time / 250U) & 1U);
+        char tn[3] = {'T', (char)('1' + ls_sel), 0};
+        text(118, 4, tn, 1, K_CREAM, BACK);
+        text(134, 4, names[lstate], 1, on ? cols[lstate] : PANEL, BACK);
+        if (lstate != 1 && lstate != 7) {
             char b[8]; decimal(b, (int)lbeats, 1);
-            text(152, 4, b, 1, K_LINE, BACK);
+            text(160, 4, b, 1, K_LINE, BACK);
         }
-        if (lp_len) {
-            paint_fill(122, 14, 40, 3, PANEL);
-            paint_fill(122, 14, lpb + 1U, 3, lp_state == LP_STOP ? K_LINE : cols[lp_state]);
+        if (st->used && st->len) {
+            paint_fill(118, 14, 50, 3, PANEL);
+            paint_fill(118, 14, lpb * 50U / 40U + 1U, 3, lstate == 5 || lstate == 6 ? K_LINE : cols[lstate]);
         }
-        if (lp_full) text(122, 20, "FULL", 1, AMBER, BACK);
-        else if (dirty) text(122, 20, "SAVE?", 1, AMBER, BACK);
+        if (ls_full) text(118, 20, "FULL", 1, AMBER, BACK);
+        else if (dirty) text(118, 20, "SAVE?", 1, AMBER, BACK);
     } else if (dirty) text(134, 12, "SAVE?", 1, AMBER, BACK);
     if (arp) text(174, 12, "ARP", 1, K_LED, BACK);
     /* Akku-Symbol rechts oben: drei Balken, fast leer orange, leer rot blinkend */
@@ -353,6 +505,104 @@ static __attribute__((noinline)) void synth_arp_draw(void)
     }
     if (notice) text(10, 231, notice, 1, AMBER, BACK);
 }
+#define LOOPS MIX   /* Seite der Loopstation (MIX ist im Synth-Modus frei) */
+static const char *ls_sound_name(unsigned t)
+{
+    const struct kaskade_patch *kp = kaskade_patch_get();
+    unsigned p = kp->layer_preset[t];
+    if (!kaskade_routed() && t) p = kp->layer_preset[0];
+    if (p < kaskade_preset_count()) return kaskade_preset_name(p);
+    static char n[13]; memcpy(n, kp->name, 12); n[12] = 0; return n;
+}
+static __attribute__((noinline)) void synth_loops_draw(void)
+{
+    if (paint_rendering && paint_top + PAINT_ROWS <= 32) return;
+    if (!paint_rendering) {
+        uint32_t sig = 0x1007U + ls_sel * 7U + ls_mode * 131U + ls_rt * 977U + ls_run * 3U + ls_base + ls_full * 5U + (kaskade_routed() << 9);
+        for (unsigned t = 0; t < LS_TRACKS; ++t) {
+            const struct ls_track *tr = &ls_tr[t];
+            sig = sig * 33U + tr->len + tr->take * 17U + tr->mute * 3U + tr->solo * 5U + tr->used;
+            sig = sig * 33U + (tr->used && tr->len ? (unsigned)(ls_tpos(t, ls_g) * 76.0f / (float)tr->len) : 0U);
+            sig = sig * 33U + kaskade_patch_get()->layer_preset[t];
+        }
+        if (ls_mode == LS_ARMED || ls_mode == LS_REC) sig ^= ((frame_time / 250U) & 1U) << 30;
+        if (notice) sig = signature(sig, notice, (unsigned)strlen(notice));
+        if (cache->middle_cache == sig) return;
+        cache->middle_cache = sig;
+    }
+    paint_fill(0, 30, 240, 210, BACK);
+    k_cheeks(32);
+    text(10, 36, "LOOPS", 2, K_CREAM, BACK);
+    if (ls_base) {
+        char b[16]; decimal(b, (int)(ls_base / LP_TPB), 1); strcat(b, " BEAT BASE");
+        text(80, 42, b, 1, K_LINE, BACK);
+    } else text(80, 42, "REC STARTS TRACK", 1, K_LINE, BACK);
+    for (unsigned t = 0; t < LS_TRACKS; ++t) {
+        const struct ls_track *tr = &ls_tr[t];
+        unsigned y = 60 + t * 33, sel = t == ls_sel, rec = ls_mode != LS_IDLE && ls_rt == t;
+        char n[2] = {(char)('1' + t), 0};
+        if (sel) paint_fill(10, y, 22, 26, K_CREAM); else frame(10, y, 22, 26, K_LINE);
+        text(15, y + 6, n, 2, sel ? BACK : K_CREAM, sel ? K_CREAM : BACK);
+        const char *stt; uint16_t c;
+        if (rec) {
+            int on = ls_mode == LS_DUB || !((frame_time / 250U) & 1U);
+            stt = ls_mode == LS_ARMED ? "REC?" : ls_mode == LS_REC ? "REC" : "DUB";
+            c = on ? (ls_mode == LS_DUB ? AMBER : K_LED) : BACK;
+        } else if (!tr->used) { stt = "EMPTY"; c = PANEL; }
+        else if (!ls_audible(t)) { stt = tr->mute ? "MUTE" : "OFF"; c = K_LINE; }
+        else { stt = ls_run ? "PLAY" : "STOP"; c = ls_run ? K_CREAM : K_LINE; }
+        text(40, y + 2, stt, 1, c, BACK);
+        text(40, y + 14, ls_sound_name(t), 1, sel ? K_CREAM : K_LINE, BACK);
+        if (tr->used && ls_base) {
+            char m[8] = "x"; decimal(m + 1, (int)(tr->len / ls_base), 1);
+            text(80, y + 2, m, 1, K_LINE, BACK);
+        }
+        if (tr->solo) text(122, y + 2, "SOLO", 1, AMBER, BACK);
+        if (tr->mute) text(122, y + 2, "MUTE", 1, K_LED, BACK);
+        if (tr->used && tr->take > 1) { char k[10] = "TAKES "; decimal(k + 6, tr->take, 1); text(160, y + 2, k, 1, K_LINE, BACK); }
+        if (tr->used && tr->len) {
+            unsigned w = (unsigned)(ls_tpos(t, ls_g) * 76.0f / (float)tr->len);
+            paint_fill(152, y + 15, 78, 5, PANEL);
+            paint_fill(153, y + 16, w + 1U, 3, ls_audible(t) && ls_run ? K_LED : K_LINE);
+        }
+    }
+    const struct ls_track *st = &ls_tr[ls_sel];
+    char a[4] = {(char)('1' + ls_sel), 0}, u[8] = "-";
+    if (st->used && st->take) { strcpy(u, "TAKE "); decimal(u + 5, st->take, 1); }
+    knob(0, "TRACK", a, K_LED);
+    knob(1, "MUTE", st->mute ? "ON" : "OFF", K_LED);
+    knob(2, "SOLO", st->solo ? "ON" : "OFF", K_LED);
+    knob(3, "UNDO", u, K_LED);
+    if (notice) text(10, 231, notice, 1, AMBER, BACK);
+}
+static int synth_loops_controls(const struct fm1_controls *controls, uint32_t now)
+{
+    int d = controls->encoders[2] + controls->encoders[0];
+    if (d) {
+        unsigned s = (unsigned)clamp((int)ls_sel + d, 0, LS_TRACKS - 1);
+        if (s != ls_sel) { if (!release_keys()) return 0; ls_sel = s; ls_route(); }
+    }
+    struct ls_track *st = &ls_tr[ls_sel];
+    if (controls->encoders[3]) {
+        unsigned m = controls->encoders[3] > 0;
+        if (m != st->mute) { st->mute = (uint8_t)m; if (m) ls_silence(ls_sel); }
+    }
+    if (controls->encoders[4]) {
+        unsigned m = controls->encoders[4] > 0;
+        if (m != st->solo) { st->solo = (uint8_t)m; for (unsigned t = 0; t < LS_TRACKS; ++t) if (!ls_audible(t)) ls_silence(t); }
+    }
+    static uint32_t undo_ms;
+    if (controls->encoders[5] && now - undo_ms > 400U) { undo_ms = now; notice = ls_undo(ls_sel); notice_until = now + 2000U; ls_route(); }
+    /* PRESETS: Klang der gewählten Spur */
+    if (controls->encoders[6]) {
+        ls_route();
+        const struct kaskade_patch *kp = kaskade_patch_get();
+        unsigned cur = kp->layer_preset[kaskade_routed() ? ls_sel : 0], n = kaskade_preset_count();
+        int i = clamp(cur < n ? (int)cur + controls->encoders[6] : 0, 0, (int)n - 1);
+        kaskade_preset_load((unsigned)i, kaskade_routed() ? (int)ls_sel : -1); groove_project_touch();
+    }
+    return 1;
+}
 static void synth_leds(const struct groove_view *v)
 {
     uint32_t bits = 0;
@@ -371,13 +621,13 @@ static void synth_leds(const struct groove_view *v)
         | ((kp == k_find("FILTER ENV") || kp == k_find("AMP ENV")) << ENV) | ((kp == k_find("LFO") || kp == k_find("POLY MOD")) << LFO)
         | ((kp == k_find("OSCILLATORS") || kp == k_find("OSC 2 / GLIDE")) << EDIT)
         | ((kp == k_find("LADDER FILTER") || kp == k_find("FILTER MOD")) << SCL)
-        | ((kp == k_find("USER SOUNDS")) << GLO)
+        | ((kp == k_find("USER SOUNDS")) << GLO) | ((page == LOOPS) << SEQ)
         | ((groove_arp_enabled(track) != 0 || page == ARP_EDIT) << ARP) | ((v->playing != 0) << PLAY)
         | ((groove_project_dirty() != 0) << SAVE);
     bits = (0x3fffU & ~BUTTON(REC)) & ~(blink ? active : 0U);
     /* REC: blinkt schnell beim Aufnehmen, leuchtet bei laufender Schleife, blinkt langsam beim Overdub */
     unsigned fast = (frame_time / 150U) & 1U;
-    if ((lp_state == LP_ARMED && fast) || lp_state == LP_REC || lp_state == LP_PLAY || (lp_state == LP_DUB && blink))
+    if ((ls_mode == LS_ARMED && fast) || ls_mode == LS_REC || (ls_mode == LS_DUB && blink) || (ls_mode == LS_IDLE && ls_run && ls_any()))
         bits |= BUTTON(REC);
     /* Metronom: PLAY und SEQ blitzen auf jedem Schlag, auf der Eins zusätzlich OCT - und OCT + */
     unsigned mb = 0, mf = 0;
@@ -418,7 +668,7 @@ static void synth_body(void)
     const struct groove_view *v = &frame_views[track];
     if (!paint_rendering) synth_leds(v);
     synth_header(v);
-    if (visible == ARP_EDIT) synth_arp_draw(); else kaskade_draw();
+    if (visible == ARP_EDIT) synth_arp_draw(); else if (visible == LOOPS) synth_loops_draw(); else kaskade_draw();
 }
 static int synth_apply(const struct fm1_controls *controls, uint32_t now)
 {
@@ -436,7 +686,7 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
     }
     synth_battery_read(controls->battery);
     if (kaskade_track() < GROOVE_TRACKS) track = kaskade_track();
-    if (page != KASKADE && page != ARP_EDIT) page = KASKADE;
+    if (page != KASKADE && page != ARP_EDIT && page != LOOPS) page = KASKADE;
     /* HOME + REC 2 s halten: dunkel schalten bzw. wieder hell (REC ist sonst unbelegt) */
     {
         static uint32_t dark_ms; static unsigned dark_done;
@@ -456,26 +706,18 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
         if ((pressed & BUTTON(REC)) && !(controls->buttons & BUTTON(HOME))) { rec_st = 1; rec_t = now; }
         if (rec_st == 1 && (controls->buttons & BUTTON(REC)) && now - rec_t >= 1000U && !synth_dark) {
             rec_st = 2;
-            if (lp_state) {
-                unsigned had = lp_state >= LP_PLAY;
-                lp_clear(); notice = "LOOP DELETED"; notice_until = now + 2000U;
-                if (had) (void)post(0xfc, 0, 0, 1);   /* Takt mit anhalten */
-            }
+            notice = ls_clear(ls_sel); notice_until = now + 2000U;
+            if (!ls_any()) (void)post(0xfc, 0, 0, 1);   /* Takt mit anhalten */
         }
         if (!(controls->buttons & BUTTON(REC))) {
             if (rec_st == 1 && !synth_dark) {
-                notice_until = now + 2500U;
-                switch (lp_state) {
-                case LP_EMPTY: lp_state = LP_ARMED; lp_pos = 0; lp_count = lp_full = 0; notice = "REC READY - FIRST NOTE STARTS"; break;
-                case LP_ARMED: lp_state = LP_EMPTY; notice = "REC CANCELLED"; break;
-                case LP_REC:
-                    lp_finish(); notice = lp_state ? "LOOP - REC OVERDUB  HOLD REC DELETE" : "NOTHING RECORDED";
-                    if (lp_state) { struct groove_view tv = {0}; groove_get_view(track, 0, &tv); if (!tv.playing) (void)post(0xfa, 0, 0, 1); }
-                    break;
-                case LP_PLAY: lp_state = LP_DUB; notice = "OVERDUB - PLAY ALONG"; break;
-                case LP_DUB: lp_state = LP_PLAY; memset(lp_rec_on, 0, sizeof lp_rec_on); notice = "OVERDUB OFF"; break;
-                default: lp_play_toggle(); notice = "LOOP"; (void)post(0xfa, 0, 0, 1); break;
-                }
+                if (!release_keys()) return 0;
+                unsigned was = ls_run;
+                notice = ls_rec_tap(); notice_until = now + 2500U;
+                ls_route();
+                struct groove_view tv = {0}; groove_get_view(track, 0, &tv);
+                (void)was;
+                if (ls_run && !tv.playing) (void)post(0xfa, 0, 0, 1);   /* Takt läuft mit den Loops */
             }
             rec_st = 0;
         }
@@ -508,7 +750,8 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
     if (pressed & BUTTON(LFO)) k_jump("LFO", "POLY MOD");
     if (pressed & BUTTON(FX)) k_jump("MOD FX", "DELAY");
     if (pressed & BUTTON(GLO)) k_jump("USER SOUNDS", 0);
-    if (pressed & BUTTON(SEQ)) groove_screen_tap(now);
+    /* SEQ: Loopstation öffnen; dort tippt SEQ das Tempo */
+    if (pressed & BUTTON(SEQ)) { if (page == LOOPS) groove_screen_tap(now); else page = LOOPS; }
     if (pressed & BUTTON(SAVE)) {
         int r = groove_project_save_slot(groove_project_slot());
         notice = r ? "SAVE FAILED - TRY AGAIN" : "SAVED"; notice_until = now + 2000U;
@@ -520,15 +763,25 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
             if (controls->encoders[2 + i] && arp_page == 2) synth_rhythm_edit(i, controls->encoders[2 + i]);
             else if (controls->encoders[2 + i] && (!arp_page || i < 2))
                 groove_arp_edit(track, arp_page ? i + 4 : i, controls->encoders[2 + i]);
+    } else if (page == LOOPS) { if (!synth_loops_controls(controls, now)) return 0; }
+    else if (kaskade_routed()) {
+        /* Loopstation aktiv: SELECT wählt die Spur statt der Multi-Stimme */
+        struct fm1_controls c2 = *controls;
+        if (c2.encoders[0]) {
+            unsigned s = (unsigned)clamp((int)ls_sel + c2.encoders[0], 0, LS_TRACKS - 1);
+            if (s != ls_sel) { if (!release_keys()) return 0; ls_sel = s; ls_route(); }
+            c2.encoders[0] = 0;
+        }
+        kaskade_controls(&c2, now);
     } else kaskade_controls(controls, now);
     if (pressed & BUTTON(PLAY)) {
         struct groove_view view = {0};
         groove_get_view(track, 0, &view);
         unsigned want = !view.playing;
-        if (lp_state >= LP_PLAY) {   /* mit Schleife: PLAY hält sie an bzw. startet sie von vorn */
-            lp_play_toggle(); want = lp_state != LP_STOP;
-            if (lp_state == LP_STOP) notice = "LOOP STOPPED - PLAY RESTARTS"; else notice = "LOOP";
-            notice_until = now + 2000U;
+        if (ls_any()) {   /* mit Loops: PLAY hält alle an bzw. startet alle von vorn */
+            if (ls_run) { ls_stop(); notice = "LOOPS STOPPED - PLAY RESTARTS"; }
+            else { ls_start(); notice = "LOOPS"; }
+            want = ls_run; notice_until = now + 2000U;
         }
         if (want != !!view.playing && !post(want ? 0xfa : 0xfc, 0, 0, 1)) return 0;
     }
@@ -538,10 +791,14 @@ play:;
         struct groove_view tv = {0};
         groove_get_view(track, 0, &tv);
         lp_run(now, tv.tempo);
-        while (lp_midi_r != lp_midi_w) {   /* Noten von MIDI in die Aufnahme */
+        /* Aufnahme: mit Arpeggiator das, was er spielt; sonst Tasten und MIDI */
+        unsigned arp_on = groove_arp_enabled(track) != 0, an, av;
+        while (kaskade_arp_take(&an, &av)) if (arp_on) lp_note(an, av, now);
+        while (lp_midi_r != lp_midi_w) {
             uint32_t e = lp_midi_q[lp_midi_r & 15U]; lp_midi_r = lp_midi_r + 1U;
-            lp_note(e & 127U, (e >> 8) & 127U, now);
+            if (!arp_on) lp_note(e & 127U, (e >> 8) & 127U, now);
         }
+        ls_route();
     }
     uint32_t keys = controls->keys & ~blocked_keys;
     {   /* erste Taste nach dem Loslassen aller Tasten: Arp-Rhythmus beginnt bei Schritt 1 */
@@ -553,12 +810,12 @@ play:;
         unsigned note = groove_key_note(track, key, octave);
         if (key_note[key] != 0xff && (!(keys & (1U << key)) || key_note[key] != note || key_track[key] != track)) {
             if (!post((uint8_t)(0x80 + groove_midi_input_channel(key_track[key])), key_note[key], 0, 3)) return 0;
-            lp_note(key_note[key], 0, now);
+            if (!groove_arp_enabled(track)) lp_note(key_note[key], 0, now);
             key_note[key] = 0xff;
         }
         if (note < 128 && (keys & (1U << key)) && key_note[key] == 0xff) {
             if (!post((uint8_t)(0x90 + groove_midi_input_channel(track)), (uint8_t)note, 100, 3)) return 0;
-            lp_note(note, 100, now);
+            if (!groove_arp_enabled(track)) lp_note(note, 100, now);
             key_note[key] = (uint8_t)note;
             key_track[key] = (uint8_t)track;
         }
