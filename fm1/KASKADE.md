@@ -52,8 +52,8 @@ Browser-Simulator unter Linux/Mac: `FM1_WASI_SDK=/pfad/wasi-sdk-27 tools/kaskade
 - **K1 TRACK** (oder SELECT) wählt die Spur. Tasten, Arpeggiator und MIDI spielen die gewählte Spur;
   **PRESETS** und alle Klangseiten ändern nur deren Klang. Effekte, Delay und Modus gelten für alle.
 - **REC** auf leerer Spur: aufnehmen. Die erste Spur beginnt mit der ersten Note (Metronom läuft schon),
-  REC am Ende legt die Grundlänge in ganzen Schlägen fest. Weitere Spuren nehmen sofort auf und werden
-  beim zweiten REC auf 1–8 × Grundlänge gerundet.
+  REC am Ende legt die Länge fest: immer aufgerundet auf 2, 4, 8, 12 oder 16 Schläge (darüber ganze 4er-Takte),
+  auch wenn man vorher aufhört. Weitere Spuren nehmen sofort auf und werden auf 1–8 × diese Länge aufgerundet.
 - **REC** auf Spur mit Inhalt: Overdub an/aus. **K4 UNDO** nimmt den letzten Take der Spur zurück.
 - **K2 MUTE**, **K3 SOLO** (rechts an, links aus). **REC 1 s halten**: Spur löschen.
 - **PLAY**: alle Loops anhalten / von vorn. **SAVE** speichert die Loops mit dem Projekt.

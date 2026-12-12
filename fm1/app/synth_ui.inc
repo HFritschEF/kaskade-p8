@@ -156,13 +156,19 @@ static void ls_finish(void)
     if (!have) { memset(tr, 0, sizeof *tr); memset(ls_rec_on, 0, sizeof ls_rec_on); ls_empty_check(); return; }
     float span = ls_g - (float)ls_cs;
     uint32_t len; unsigned first = !ls_base;
+    /* Länge immer auf die nächste feste Länge AUFrunden (wer früher aufhört, bekommt trotzdem den
+     * vollen Takt); nur wer knapp nach einer Grenze tippt (< 1/4 Schlag), bleibt bei der kleineren. */
+    float need = span - LP_TPB / 4;
     if (!ls_base) {
-        unsigned beats = (unsigned)((span + LP_TPB / 2) / LP_TPB);
-        if (!beats) beats = 1;
+        static const uint8_t lens[] = {2, 4, 8, 12, 16};
+        unsigned beats = 0;
+        for (unsigned i = 0; i < sizeof lens && !beats; ++i) if ((float)(lens[i] * LP_TPB) >= need) beats = lens[i];
+        if (!beats) beats = ((unsigned)(need / LP_TPB) + 4U) / 4U * 4U;   /* darüber: ganze 4er-Takte */
+        if (beats > 960) beats = 960;
         ls_base = len = beats * LP_TPB;
     } else {
-        int m = (int)((span + (float)ls_base / 2) / (float)ls_base);
-        m = m < 1 ? 1 : m > 8 ? 8 : m;
+        int m = 1;
+        while (m < 8 && (float)((uint32_t)m * ls_base) < need) ++m;
         len = (uint32_t)m * ls_base;
     }
     tr->len = len; tr->off = ls_cs; tr->used = 1;
@@ -544,9 +550,9 @@ static __attribute__((noinline)) void synth_loops_draw(void)
     k_cheeks(32);
     text(10, 38, "LOOPS", 2, K_CREAM, BACK);
     if (ls_base) {
-        char b[16]; decimal(b, (int)(ls_base / LP_TPB), 1); strcat(b, " BEAT BASE");
+        char b[20] = "LOOP "; decimal(b + 5, (int)(ls_base / LP_TPB), 1); strcat(b, " BEATS");
         text(80, 44, b, 1, K_LINE, BACK);
-    } else text(80, 44, "REC STARTS TRACK", 1, K_LINE, BACK);
+    } else text(80, 44, "2/4/8/12/16 BEATS", 1, K_LINE, BACK);
     for (unsigned t = 0; t < LS_TRACKS; ++t) {
         const struct ls_track *tr = &ls_tr[t];
         unsigned y = 62 + t * 33, sel = t == ls_sel, rec = ls_mode != LS_IDLE && ls_rt == t;
@@ -564,15 +570,14 @@ static __attribute__((noinline)) void synth_loops_draw(void)
         else if (!ls_audible(t)) { stt = tr->mute ? "MUTE" : "OFF"; c = tr->mute ? K_LED : K_LINE; }
         else { stt = ls_run ? (tr->solo ? "SOLO" : "PLAY") : "STOP"; c = tr->solo ? AMBER : ls_run ? K_CREAM : K_LINE; }
         text(42, y + 20, stt, 1, c, BACK);
-        if (tr->used && ls_base) {
-            char m[8] = "x"; decimal(m + 1, (int)(tr->len / ls_base), 1);
+        if (tr->used) {
+            char m[12]; decimal(m, (int)(tr->len / LP_TPB), 1); strcat(m, " BEATS");
             text(76, y + 20, m, 1, K_LINE, BACK);
         }
-        if (tr->used && tr->take > 1) { char k[8] = "T"; decimal(k + 1, tr->take, 1); text(98, y + 20, k, 1, K_LINE, BACK); }
         if (tr->used && tr->len) {
-            unsigned w = (unsigned)(ls_tpos(t, ls_g) * 104.0f / (float)tr->len);
-            paint_fill(124, y + 21, 106, 6, PANEL);
-            paint_fill(125, y + 22, w + 1U, 4, ls_audible(t) && ls_run ? K_LED : K_LINE);
+            unsigned w = (unsigned)(ls_tpos(t, ls_g) * 97.0f / (float)tr->len);
+            paint_fill(130, y + 21, 100, 6, PANEL);
+            paint_fill(131, y + 22, w + 1U, 4, ls_audible(t) && ls_run ? K_LED : K_LINE);
         }
     }
     const struct ls_track *st = &ls_tr[ls_sel];
