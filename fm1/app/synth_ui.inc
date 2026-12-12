@@ -433,21 +433,32 @@ static void synth_rhythm_edit(unsigned i, int d)
     kaskade_arp_rhythm(len, steps);
     groove_project_touch();
 }
+/* Vier Werte groß in den Spalten der Regler K1–K4: Name oben, Wert darunter */
+static void synth_cols(const char *const lab[4], const char *const val[4], unsigned y)
+{
+    for (unsigned i = 0; i < 4; ++i) {
+        int cx = 36 + 56 * (int)i;
+        if (!lab[i][0]) continue;
+        k_ctext(cx, (int)y, lab[i], K_CREAM);
+        unsigned len = (unsigned)strlen(val[i]), sc = len <= 2 ? 3 : len <= 4 ? 2 : 1;
+        text((unsigned)(cx - 3 * (int)sc * (int)len), y + (sc == 3 ? 13 : sc == 2 ? 17 : 20), val[i], sc, K_LED, BACK);
+    }
+}
 static void synth_rhythm_draw(void)
 {
     const struct kaskade_patch *p = kaskade_patch_get();
     unsigned pos = kaskade_arp_position(), run = groove_arp_enabled(track) != 0;
     for (unsigned i = 0; i < 8; ++i) {
         unsigned x = 13 + i * 27, in = i < p->arp_len, on = in && ((p->arp_steps >> i) & 1U);
-        paint_fill(x, 122, 24, 26, BACK);
-        if (in) frame(x, 122, 24, 26, i == ar_cursor ? K_CREAM : K_LINE);
-        else frame(x, 122, 24, 26, PANEL);
-        if (on) paint_fill(x + 3, 125, 18, 20, run && i == pos ? K_CREAM : K_LED);
-        else if (in && run && i == pos) paint_fill(x + 9, 132, 6, 6, K_LINE);
+        paint_fill(x, 82, 24, 50, BACK);
+        if (in) frame(x, 82, 24, 50, i == ar_cursor ? K_CREAM : K_LINE);
+        else frame(x, 82, 24, 50, PANEL);
+        if (on) paint_fill(x + 3, 85, 18, 44, run && i == pos ? K_CREAM : K_LED);
+        else if (in && run && i == pos) paint_fill(x + 8, 102, 8, 8, K_LINE);
         char n[2] = {(char)('1' + i), 0};
-        text(x + 9, 152, n, 1, in ? (i == ar_cursor ? K_CREAM : K_LINE) : PANEL, BACK);
+        text(x + 6, 138, n, 2, in ? (i == ar_cursor ? K_CREAM : K_LINE) : PANEL, BACK);
     }
-    paint_fill(13 + ar_cursor * 27, 162, 24, 2, K_CREAM);
+    paint_fill(13 + ar_cursor * 27, 156, 24, 3, K_CREAM);
 }
 static __attribute__((noinline)) void synth_arp_draw(void)
 {
@@ -467,41 +478,40 @@ static __attribute__((noinline)) void synth_arp_draw(void)
     paint_fill(0, 32, 240, 208, BACK);
     memset(cache->foot_cache, 0xff, sizeof cache->foot_cache);
     k_cheeks(32);
-    text(10, 40, "ARPEGGIATOR", 2, K_CREAM, BACK);
-    k_section(62, arp_page == 2 ? "RHYTHM" : arp_page ? "SWING / HOLD" : "NOTES");
+    /* Kopf wie auf den Klangseiten: Titel groß, darunter Seite und Zustand */
+    static const char *const ttl[3] = {"ARP NOTES", "ARP SWING", "ARP RHYTHM"};
+    text(10, 38, ttl[arp_page % 3], 2, K_CREAM, BACK);
+    paint_fill(9, 59, 222, 1, K_LINE);
+    text(10, 64, "PAGE", 1, K_LINE, BACK);
+    number(36, 64, (int)arp_page + 1, 1, 1, K_CREAM, BACK); text(42, 64, "/3", 1, K_LINE, BACK);
+    unsigned on = groove_arp_enabled(track) != 0;
+    text(84, 64, on ? (groove_arp_setting(track, 5) ? "ON - HOLD LATCHES" : "ON") : "OFF - TAP ARP", 1, on ? K_LED : AMBER, BACK);
     if (arp_page == 2) {
         const struct kaskade_patch *p = kaskade_patch_get();
-        text(10, 84, "STEPS OFF REST - NOTES KEEP MOVING", 1, K_CREAM, BACK);
-        text(10, 100, groove_arp_enabled(track) ? "ARP ON" : "ARP OFF - TAP ARP TO HEAR IT", 1, K_LINE, BACK);
         synth_rhythm_draw();
         char a[4], b[4];
         decimal(a, p->arp_len, 1); decimal(b, (int)ar_cursor + 1, 1);
         int k = ar_pattern_index(p);
-        knob(0, "LENGTH", a, K_LED);
-        knob(1, "STEP", b, K_LED);
-        knob(2, "PLAY/REST", (p->arp_steps >> ar_cursor) & 1U ? "PLAY" : "REST", K_LED);
-        knob(3, "PATTERN", k < 0 ? "CUSTOM" : ar_patterns[k].name, K_LED);
-        if (notice) text(10, 231, notice, 1, AMBER, BACK);
+        const char *lab[4] = {"LENGTH", "STEP", "PLAY/REST", "PATTERN"};
+        const char *val[4] = {a, b, (p->arp_steps >> ar_cursor) & 1U ? "PLAY" : "REST", k < 0 ? "CUSTOM" : ar_patterns[k].name};
+        synth_cols(lab, val, 176);
+        if (notice) { paint_fill(8, 230, 224, 10, BACK); text(10, 231, notice, 1, AMBER, BACK); }
         return;
     }
-    text(10, 84, !groove_arp_enabled(track) ? "OFF - TAP ARP TO ENABLE" : groove_arp_setting(track, 5) ? "ON - HOLD LATCHES YOUR CHORD" : "ON - HOLD KEYS TO PLAY", 1, K_CREAM, BACK);
-    text(10, 104, "RATE FOLLOWS BPM / MIDI CLOCK", 1, K_LINE, BACK);
-    text(10, 120, "SEQ TAP TEMPO  FX DELAY", 1, K_LINE, BACK);
     static const char *const rates[] = {"1/4", "1/8", "1/16", "1/32"};
     static const char *const modes[] = {"UP", "DOWN", "UP-DN", "RANDOM"};
     char a[12], b[12];
     if (!arp_page) {
-        decimal(a, groove_arp_setting(track, 2) + 1, 1); strcat(a, " OCT");
+        decimal(a, groove_arp_setting(track, 2) + 1, 1);
         decimal(b, (groove_arp_setting(track, 3) + 1) * 25, 1); strcat(b, "%");
-        knob(0, "RATE", rates[groove_arp_setting(track, 0) & 3], K_LED);
-        knob(1, "DIRECTION", modes[groove_arp_setting(track, 1) & 3], K_LED);
-        knob(2, "RANGE", a, K_LED);
-        knob(3, "GATE", b, K_LED);
+        const char *lab[4] = {"RATE", "DIRECTION", "OCTAVES", "GATE"};
+        const char *val[4] = {rates[groove_arp_setting(track, 0) & 3], modes[groove_arp_setting(track, 1) & 3], a, b};
+        synth_cols(lab, val, 100);
     } else {
         decimal(a, groove_arp_setting(track, 4), 1); strcat(a, "%");
-        knob(0, "SWING", a, K_LED);
-        knob(1, "HOLD", groove_arp_setting(track, 5) ? "ON" : "OFF", K_LED);
-        knob(2, "", "", K_LED); knob(3, "", "", K_LED);
+        const char *lab[4] = {"SWING", "HOLD", "", ""};
+        const char *val[4] = {a, groove_arp_setting(track, 5) ? "ON" : "OFF", "", ""};
+        synth_cols(lab, val, 100);
     }
     if (notice) text(10, 231, notice, 1, AMBER, BACK);
 }
@@ -522,7 +532,7 @@ static __attribute__((noinline)) void synth_loops_draw(void)
         for (unsigned t = 0; t < LS_TRACKS; ++t) {
             const struct ls_track *tr = &ls_tr[t];
             sig = sig * 33U + tr->len + tr->take * 17U + tr->mute * 3U + tr->solo * 5U + tr->used;
-            sig = sig * 33U + (tr->used && tr->len ? (unsigned)(ls_tpos(t, ls_g) * 76.0f / (float)tr->len) : 0U);
+            sig = sig * 33U + (tr->used && tr->len ? (unsigned)(ls_tpos(t, ls_g) * 104.0f / (float)tr->len) : 0U);
             sig = sig * 33U + kaskade_patch_get()->layer_preset[t];
         }
         if (ls_mode == LS_ARMED || ls_mode == LS_REC) sig ^= ((frame_time / 250U) & 1U) << 30;
@@ -532,38 +542,37 @@ static __attribute__((noinline)) void synth_loops_draw(void)
     }
     paint_fill(0, 30, 240, 210, BACK);
     k_cheeks(32);
-    text(10, 36, "LOOPS", 2, K_CREAM, BACK);
+    text(10, 38, "LOOPS", 2, K_CREAM, BACK);
     if (ls_base) {
         char b[16]; decimal(b, (int)(ls_base / LP_TPB), 1); strcat(b, " BEAT BASE");
-        text(80, 42, b, 1, K_LINE, BACK);
-    } else text(80, 42, "REC STARTS TRACK", 1, K_LINE, BACK);
+        text(80, 44, b, 1, K_LINE, BACK);
+    } else text(80, 44, "REC STARTS TRACK", 1, K_LINE, BACK);
     for (unsigned t = 0; t < LS_TRACKS; ++t) {
         const struct ls_track *tr = &ls_tr[t];
-        unsigned y = 60 + t * 33, sel = t == ls_sel, rec = ls_mode != LS_IDLE && ls_rt == t;
+        unsigned y = 62 + t * 33, sel = t == ls_sel, rec = ls_mode != LS_IDLE && ls_rt == t;
         char n[2] = {(char)('1' + t), 0};
-        if (sel) paint_fill(10, y, 22, 26, K_CREAM); else frame(10, y, 22, 26, K_LINE);
-        text(15, y + 6, n, 2, sel ? BACK : K_CREAM, sel ? K_CREAM : BACK);
+        if (sel) paint_fill(10, y, 24, 30, K_CREAM); else frame(10, y, 24, 30, K_LINE);
+        text(16, y + 8, n, 2, sel ? BACK : K_CREAM, sel ? K_CREAM : BACK);
+        /* Zeile 1 groß: Klang; Zeile 2: Zustand, Länge, Stumm/Solo, Takes, Laufbalken */
+        text(42, y + 1, ls_sound_name(t), 2, sel ? K_CREAM : tr->used ? K_LINE : PANEL, BACK);
         const char *stt; uint16_t c;
         if (rec) {
             int on = ls_mode == LS_DUB || !((frame_time / 250U) & 1U);
             stt = ls_mode == LS_ARMED ? "REC?" : ls_mode == LS_REC ? "REC" : "DUB";
             c = on ? (ls_mode == LS_DUB ? AMBER : K_LED) : BACK;
         } else if (!tr->used) { stt = "EMPTY"; c = PANEL; }
-        else if (!ls_audible(t)) { stt = tr->mute ? "MUTE" : "OFF"; c = K_LINE; }
-        else { stt = ls_run ? "PLAY" : "STOP"; c = ls_run ? K_CREAM : K_LINE; }
-        text(40, y + 2, stt, 1, c, BACK);
-        text(40, y + 14, ls_sound_name(t), 1, sel ? K_CREAM : K_LINE, BACK);
+        else if (!ls_audible(t)) { stt = tr->mute ? "MUTE" : "OFF"; c = tr->mute ? K_LED : K_LINE; }
+        else { stt = ls_run ? (tr->solo ? "SOLO" : "PLAY") : "STOP"; c = tr->solo ? AMBER : ls_run ? K_CREAM : K_LINE; }
+        text(42, y + 20, stt, 1, c, BACK);
         if (tr->used && ls_base) {
             char m[8] = "x"; decimal(m + 1, (int)(tr->len / ls_base), 1);
-            text(80, y + 2, m, 1, K_LINE, BACK);
+            text(76, y + 20, m, 1, K_LINE, BACK);
         }
-        if (tr->solo) text(122, y + 2, "SOLO", 1, AMBER, BACK);
-        if (tr->mute) text(122, y + 2, "MUTE", 1, K_LED, BACK);
-        if (tr->used && tr->take > 1) { char k[10] = "TAKES "; decimal(k + 6, tr->take, 1); text(160, y + 2, k, 1, K_LINE, BACK); }
+        if (tr->used && tr->take > 1) { char k[8] = "T"; decimal(k + 1, tr->take, 1); text(98, y + 20, k, 1, K_LINE, BACK); }
         if (tr->used && tr->len) {
-            unsigned w = (unsigned)(ls_tpos(t, ls_g) * 76.0f / (float)tr->len);
-            paint_fill(152, y + 15, 78, 5, PANEL);
-            paint_fill(153, y + 16, w + 1U, 3, ls_audible(t) && ls_run ? K_LED : K_LINE);
+            unsigned w = (unsigned)(ls_tpos(t, ls_g) * 104.0f / (float)tr->len);
+            paint_fill(124, y + 21, 106, 6, PANEL);
+            paint_fill(125, y + 22, w + 1U, 4, ls_audible(t) && ls_run ? K_LED : K_LINE);
         }
     }
     const struct ls_track *st = &ls_tr[ls_sel];

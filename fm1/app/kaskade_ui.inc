@@ -149,40 +149,34 @@ static __attribute__((noinline)) void kaskade_draw(void)
     paint_fill(0, 32, 240, 208, BACK);
     memset(cache->foot_cache, 0xff, sizeof cache->foot_cache);
     k_cheeks(32);
-    text(10, 36, "KASKADE", 2, K_CREAM, BACK);
-    text(98, 36, "P8", 2, K_LED, BACK);
+    /* Kopf: Seitentitel groß (Programmliste: Kategorie), rechts die Programmnummer */
     if (!KASKADE_SYNTH) { text(132, 36, "T", 1, K_LINE, BACK); number(138, 36, track + 1, 1, 1, K_CREAM, BACK); }
-    /* Seite x von 15 (ALGORITHM blättert) */
-    text(132, 36, "PAGE", 1, K_LINE, BACK);
-    number(132, 46, k_page + 1, 2, 1, K_LINE, BACK); text(144, 46, "/", 1, K_LINE, BACK); number(150, 46, K_PAGES, 2, 1, K_LINE, BACK);
-    /* Programmanzeige: Werk-Preset der gewählten Stimme */
+    const char *ttl = k_page ? k_pages[k_page].title : kaskade_category_name(k_cat);
+    text(10, 38, ttl, strlen(ttl) <= 14 ? 2 : 1, K_CREAM, BACK);
     unsigned pi = kp->layer_preset[k_layer()], pn = pi < kaskade_preset_count() ? pi - kaskade_category_first(kaskade_preset_category(pi)) + 1 : 0;
     paint_fill(190, 34, 44, 24, K_SEL);
     k_seg7(198, 36, pn / 10); k_seg7(214, 36, pn);
-    if (k_page) k_section(62, k_pages[k_page].title);
-    else {   /* Programmliste: Kategorie groß */
-        const char *cn = kaskade_category_name(k_cat);
-        text(10, 60, cn, 2, K_CREAM, BACK);
-        paint_fill(16 + 12 * (unsigned)strlen(cn), 67, 215 - 12 * (unsigned)strlen(cn), 1, K_LINE);
-    }
+    /* zweite Zeile klein: Seite x/15 und die sechs Stimmen (leuchtet = klingt, Rahmen = Bearbeitungsziel) */
+    paint_fill(9, 59, 222, 1, K_LINE);
+    text(10, 64, "PAGE", 1, K_LINE, BACK);
+    number(36, 64, k_page + 1, 2, 1, K_CREAM, BACK); text(48, 64, "/", 1, K_LINE, BACK); number(54, 64, K_PAGES, 2, 1, K_LINE, BACK);
 #if KASKADE_HAS_MULTI
-    /* Stimmen-LEDs: leuchtet = klingt, Rahmen = Bearbeitungsziel */
     unsigned nv = (unsigned)k_voices(kp);
-    for (unsigned i = 0; i < 7; ++i) {
-        unsigned x = 13 + i * 31, y = k_page ? 74 : 82, sel = (int)i - 1 == k_target;
-        unsigned avail = !i || (i <= nv && (multi || i == 1));
-        if (sel || (!i && k_target < 0)) frame(x - 3, y - 3, 28, 14, K_CREAM);
-        if (!i) { text(x + 2, y, "ALL", 1, K_CREAM, BACK); continue; }
+    for (unsigned i = 1; i <= 6; ++i) {
+        unsigned x = 84 + (i - 1) * 25, y = 64, sel = (int)i - 1 == k_target;
+        unsigned avail = i <= nv && (multi || kaskade_routed() || i == 1);
+        if (sel) frame(x - 3, y - 3, 23, 14, K_CREAM);
         paint_fill(x, y + 1, 6, 5, (mask >> (i - 1)) & 1U ? K_LED : K_LEDOFF);
-        number(x + 10, y, (int)i, 1, 1, avail ? K_CREAM : K_LINE, BACK);
+        number(x + 9, y, (int)i, 1, 1, avail ? K_CREAM : K_LINE, BACK);
     }
+    if (k_target < 0 && (multi || kaskade_routed())) text(236 - 18, 64, "ALL", 1, K_CREAM, BACK);
 #endif
     if (k_page == 0) {
         /* Programmliste: gewählte Zeile wie ein beleuchtetes Feld */
-        unsigned n = kaskade_category_size(k_cat), first = k_sel < 2 ? 0 : k_sel - 2;
-        if (n > 5 && first > n - 5) first = n - 5;
-        for (unsigned r = 0; r < 5 && first + r < n; ++r) {
-            unsigned i = kaskade_category_first(k_cat) + first + r, y = 100 + r * 20, at = first + r == k_sel;
+        unsigned n = kaskade_category_size(k_cat), first = k_sel < 3 ? 0 : k_sel - 3;
+        if (n > 7 && first > n - 7) first = n - 7;
+        for (unsigned r = 0; r < 7 && first + r < n; ++r) {
+            unsigned i = kaskade_category_first(k_cat) + first + r, y = 80 + r * 21, at = first + r == k_sel;
             uint16_t bg = at ? K_SEL : BACK;
             paint_fill(8, y - 1, 224, 19, bg);
             number(12, y + 5, first + r + 1, 2, 1, K_LED, bg);
@@ -194,52 +188,54 @@ static __attribute__((noinline)) void kaskade_draw(void)
             static const int8_t dir[28][2] = {{-7,7},{-8,6},{-9,4},{-10,3},{-10,1},{-10,-1},{-10,-3},{-9,-4},{-8,-6},{-7,-7},{-6,-8},{-4,-9},{-3,-10},{-1,-10},
                                               {1,-10},{3,-10},{4,-9},{6,-8},{7,-7},{8,-6},{9,-4},{10,-3},{10,-1},{10,1},{10,3},{9,4},{8,6},{7,7}};
             unsigned p = k_pages[k_page].p[i], value, mx;
-            int cx = 36 + 56 * (int)i, cy = 112;
+            int cx = 36 + 56 * (int)i, cy = 102;
             const char *label; char shown[12];
             if (p == 250) continue;
             k_value(i, &label, shown);
             if (p == 252) { value = k_bpm() - 30U; mx = 270; }
             else if (p >= 64) { value = kp->g[p - 64]; mx = kaskade_global_param(p - 64)->max; }
             else { value = kp->l[k_layer()][p]; mx = kaskade_layer_param(p)->max; }
-            for (unsigned k = 0; k < 28; k += 3) paint_fill((unsigned)(cx + dir[k][0] * 19 / 10), (unsigned)(cy + dir[k][1] * 19 / 10), 2, 2, K_LINE);
-            k_disc(cx, cy, 14, K_RIM);
-            k_disc(cx, cy, 12, K_KNOB);
+            for (unsigned k = 0; k < 28; k += 3) paint_fill((unsigned)(cx + dir[k][0] * 25 / 10), (unsigned)(cy + dir[k][1] * 25 / 10), 2, 2, K_LINE);
+            k_disc(cx, cy, 20, K_RIM);
+            k_disc(cx, cy, 17, K_KNOB);
             const int8_t *d = dir[mx ? value * 27U / mx : 0];
-            line(cx, cy, cx + d[0], cy + d[1], K_CREAM);
-            line(cx + 1, cy, cx + 1 + d[0], cy + d[1], K_CREAM);
+            line(cx, cy, cx + d[0] * 16 / 10, cy + d[1] * 16 / 10, K_CREAM);
+            line(cx + 1, cy, cx + 1 + d[0] * 16 / 10, cy + d[1] * 16 / 10, K_CREAM);
+            line(cx, cy + 1, cx + d[0] * 16 / 10, cy + 1 + d[1] * 16 / 10, K_CREAM);
             k_ctext(cx, 132, label, p >= 64 && p != 252 ? AMBER : K_CREAM);
-            unsigned big = strlen(shown) <= 4;
-            text((unsigned)(cx - (big ? 6 : 3) * (int)strlen(shown)), big ? 143 : 147, shown, big ? 2 : 1, K_LED, BACK);
-            k_ctext(cx, 161, k_unit, K_LINE);
+            /* Wert so groß wie möglich: bis 2 Zeichen dreifach, bis 4 doppelt (Spalten 56 px) */
+            unsigned len = (unsigned)strlen(shown), sc = len <= 2 ? 3 : len <= 4 ? 2 : 1;
+            text((unsigned)(cx - 3 * (int)sc * (int)len), sc == 3 ? 144 : sc == 2 ? 148 : 151, shown, sc, K_LED, BACK);
+            k_ctext(cx, 170, k_unit, K_LINE);
         }
         /* Kurvenfenster: Hüllkurve bzw. Filterverlauf, wie auf einem kleinen Oszilloskop */
         unsigned p0 = k_pages[k_page].p[0];
         if (p0 == KL_O1OCT || p0 == KL_LWAVE || p0 == KL_M1 || p0 == KP_G(KG_DLYMIX)) {
             const uint8_t *L = kp->l[k_layer()];
-            frame(14, 178, 212, 24, K_LEDOFF);
+            frame(14, 186, 212, 44, K_LEDOFF);
             if (p0 == KL_M1) {
                 /* Mixer: vier Pegelbalken (OSC1, OSC2, SUB, NOISE) */
                 static const uint8_t m[4] = {KL_M1, KL_M2, KL_MSUB, KL_MNOISE};
                 for (unsigned i = 0; i < 4; ++i) {
-                    unsigned h = L[m[i]] * 20U / 100U;
-                    paint_fill(26 + i * 52, 180, 36, 20, K_LEDOFF);
-                    paint_fill(26 + i * 52, 200 - h, 36, h, K_LED);
+                    unsigned h = L[m[i]] * 40U / 100U;
+                    paint_fill(26 + i * 52, 188, 36, 40, K_LEDOFF);
+                    paint_fill(26 + i * 52, 228 - h, 36, h, K_LED);
                 }
             } else if (p0 == KP_G(KG_DLYMIX)) {
                 /* Delay: Echos, im Abstand der Notenlänge, mit dem Feedback abklingend */
                 static const uint8_t gap[5] = {12, 16, 24, 36, 48};
                 float a = kp->g[KG_DLYMIX] / 100.0f;
-                paint_fill(18, 180, 3, 20, K_CREAM);
+                paint_fill(18, 188, 3, 40, K_CREAM);
                 for (unsigned x = 18 + gap[kp->g[KG_DLYDIV] % 5]; x < 222 && a > 0.04f; x += gap[kp->g[KG_DLYDIV] % 5]) {
-                    unsigned h = (unsigned)(a * 20.0f);
-                    paint_fill(x, 200 - h, 3, h, K_LED);
+                    unsigned h = (unsigned)(a * 40.0f);
+                    paint_fill(x, 228 - h, 3, h, K_LED);
                     a *= kp->g[KG_DLYFB] / 110.0f;
                 }
             } else {
                 /* Wellenform: Oszillatoren 1 und 2 nebeneinander bzw. LFO, je zwei Perioden */
                 unsigned two = p0 == KL_O1OCT;
                 for (unsigned o = 0; o <= two; ++o) {
-                    int x0 = two ? 16 + (int)o * 106 : 16, w = two ? 102 : 208, py = 190;
+                    int x0 = two ? 16 + (int)o * 106 : 16, w = two ? 102 : 208, py = 208;
                     float wv = two ? L[o ? KL_O2WAVE : KL_O1WAVE] / 20.0f : 0;
                     for (int x = 0; x <= w; x += 2) {
                         float t = (float)x / (float)w * 2.0f; t -= (float)(int)t;
@@ -254,7 +250,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
                             float pw = wv > 2.0f ? 0.5f - 0.42f * (wv - 2.0f) : 0.5f, sq = t < pw ? 1.0f : -1.0f;
                             y = wv < 1.0f ? tri + (saw - tri) * wv : wv < 2.0f ? saw + (sq - saw) * (wv - 1.0f) : sq;
                         }
-                        int ny = 190 - (int)(y * 9.0f);
+                        int ny = 208 - (int)(y * 18.0f);
                         if (x) line(x0 + x - 2, py, x0 + x, ny, K_LED);
                         py = ny;
                     }
@@ -262,18 +258,18 @@ static __attribute__((noinline)) void kaskade_draw(void)
             }
         } else if (p0 == KL_FA || p0 == KL_AA || p0 == KL_CUT) {
             const uint8_t *v = kp->l[k_layer()] + p0;
-            frame(14, 178, 212, 24, K_LEDOFF);
+            frame(14, 186, 212, 44, K_LEDOFF);
             if (p0 == KL_CUT) {
-                int xc = 24 + v[0] * 202 / 127, top = 190 - v[1] / 9, end = xc + 6 + (3 - v[3]) * 8;
-                line(16, 190, xc - 8, 190, K_LED); line(xc - 8, 190, xc, top, K_LED);
-                line(xc, top, end > 224 ? 224 : end, end > 224 ? 194 : 200, K_LED);
+                int xc = 24 + v[0] * 202 / 127, top = 202 - v[1] / 7, end = xc + 6 + (3 - v[3]) * 8;
+                line(16, 202, xc - 8, 202, K_LED); line(xc - 8, 202, xc, top, K_LED);
+                line(xc, top, end > 224 ? 224 : end, end > 224 ? 214 : 228, K_LED);
             } else {
-                int x1 = 16 + v[0] * 50 / 127, x2 = x1 + v[1] * 50 / 127, sy = 200 - v[2] * 20 / 100, x3 = x2 + 40;
-                line(16, 200, x1, 180, K_LED); line(x1, 180, x2, sy, K_LED);
-                line(x2, sy, x3, sy, K_LED); line(x3, sy, x3 + v[3] * 50 / 127, 200, K_LED);
+                int x1 = 16 + v[0] * 50 / 127, x2 = x1 + v[1] * 50 / 127, sy = 228 - v[2] * 40 / 100, x3 = x2 + 40;
+                line(16, 228, x1, 188, K_LED); line(x1, 188, x2, sy, K_LED);
+                line(x2, sy, x3, sy, K_LED); line(x3, sy, x3 + v[3] * 50 / 127, 228, K_LED);
             }
         } else
-        text(10, 190, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = WHOLE SOUND", 1, K_LINE, BACK);
+        text(10, 200, multi && k_target < 0 ? "EDITS ALL VOICES" : "AMBER = WHOLE SOUND", 1, K_LINE, BACK);
     } else {
         text(14, 96, "SLOT", 1, K_LINE, BACK);
         k_seg7(48, 92, k_user + 1);
@@ -287,9 +283,8 @@ static __attribute__((noinline)) void kaskade_draw(void)
     if (k_page == 0) {
         /* Modus und Stimmen klein, darunter die Belegung der Regler */
         static const char *const mn[4] = {"POLY", "MONO", "UNISON", "MULTI"};
-        text(10, 206, "MODE", 1, K_LINE, BACK); text(40, 206, mn[kp->g[KG_MODE] & 3], 1, K_LED, BACK);
-        text(100, 206, "VOICES", 1, K_LINE, BACK); number(142, 206, 4 + kp->g[KG_MVOICES], 1, 1, K_LED, BACK);
-        text(10, 218, "K1 CAT  K2 PRESET  K3 MODE  K4 VOICES", 1, K_LINE, BACK);
+        text(10, 232, "MODE", 1, K_LINE, BACK); text(40, 232, kaskade_routed() ? "LOOPS" : mn[kp->g[KG_MODE] & 3], 1, K_LED, BACK);
+        text(100, 232, "VOICES", 1, K_LINE, BACK); number(142, 232, 4 + kp->g[KG_MVOICES], 1, 1, K_LED, BACK);
     }
     if (k_pages[k_page].p[0] == 253)
         for (unsigned col = 0; col < 4; ++col) {
@@ -298,7 +293,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
             if (k_unit[0] && strlen(value) + strlen(k_unit) < 10) strcat(value, k_unit);
             knob(col, label, value, K_LED);
         }
-    if (notice) text(10, 231, notice, 1, AMBER, BACK);   /* nur Meldungen, keine Bedienhinweise */
+    if (notice) { paint_fill(8, 230, 224, 10, BACK); text(10, 231, notice, 1, AMBER, BACK); }   /* nur Meldungen */
 }
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
