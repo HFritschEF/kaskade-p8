@@ -322,13 +322,14 @@ static unsigned k_find(const char *title)
     for (unsigned i = 0; i < K_PAGES; ++i) if (!strcmp(k_pages[i].title, title)) return i;
     return 0;
 }
-static void k_jump(const char *a, const char *b)
+static void k_jump3(const char *a, const char *b, const char *c)
 {
-    unsigned pa = k_find(a), pb = b ? k_find(b) : pa;
-    k_page = page == KASKADE && k_page == pa ? pb : pa;
+    unsigned pa = k_find(a), pb = b ? k_find(b) : pa, pc = c ? k_find(c) : pa;
+    k_page = page == KASKADE && k_page == pa ? pb : page == KASKADE && k_page == pb && c ? pc : pa;
     page = KASKADE;
     if (!k_page) k_sync_browser();
 }
+static void k_jump(const char *a, const char *b) { k_jump3(a, b, 0); }
 /* Akku: ADC-Kanal des Spannungsteilers, langsam gemittelt. Schwellen wie in der Original-Firmware
  * (531/561/591 → 0–3 Balken). Am USB-Kabel misst er die Ladespannung und zeigt voll. */
 static int32_t batt_raw;
@@ -633,7 +634,7 @@ static void synth_leds(const struct groove_view *v)
     uint32_t active = ((octave < 0) << OCT_DOWN) | ((octave > 0) << OCT_UP)
         | ((kp == 0) << HOME) | ((kp == k_find("MOD FX") || kp == k_find("DELAY")) << FX)
         | ((kp == k_find("FILTER ENV") || kp == k_find("AMP ENV")) << ENV) | ((kp == k_find("LFO") || kp == k_find("POLY MOD")) << LFO)
-        | ((kp == k_find("OSCILLATORS") || kp == k_find("OSC 2 / GLIDE")) << EDIT)
+        | ((kp == k_find("OSCILLATORS") || kp == k_find("OSC 2 / GLIDE") || kp == k_find("OSC 3")) << EDIT)
         | ((kp == k_find("LADDER FILTER") || kp == k_find("FILTER MOD")) << SCL)
         | ((kp == k_find("USER SOUNDS")) << GLO) | ((page == LOOPS) << SEQ)
         | ((groove_arp_enabled(track) != 0 || page == ARP_EDIT) << ARP) | ((v->playing != 0) << PLAY)
@@ -758,7 +759,7 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
         notice_until = now + 2000U;
     }
     if (pressed & BUTTON(HOME)) k_jump("PROGRAM", 0);
-    if (pressed & BUTTON(EDIT)) k_jump("OSCILLATORS", "OSC 2 / GLIDE");
+    if (pressed & BUTTON(EDIT)) k_jump3("OSCILLATORS", "OSC 2 / GLIDE", "OSC 3");
     if (pressed & BUTTON(SCL)) k_jump("LADDER FILTER", "FILTER MOD");
     if (pressed & BUTTON(ENV)) k_jump("FILTER ENV", "AMP ENV");
     if (pressed & BUTTON(LFO)) k_jump("LFO", "POLY MOD");

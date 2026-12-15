@@ -13,6 +13,7 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
 #endif
     {"OSCILLATORS", {KL_O1OCT, KL_O1WAVE, KL_O2OCT, KL_O2WAVE}},
     {"OSC 2 / GLIDE", {KL_O2FREQ, KL_O2FINE, KL_SYNC, KL_GLIDE}},
+    {"OSC 3", {KL_O3OCT, KL_O3WAVE, KL_O3TUNE, KL_M3}},
     {"MIXER", {KL_M1, KL_M2, KL_MSUB, KL_MNOISE}},
     {"LADDER FILTER", {KL_CUT, KL_RES, KL_DRIVE, KL_SLOPE}},
     {"FILTER MOD", {KL_FEG, KL_KBD, KL_HCUT, KL_MFB}},
@@ -210,7 +211,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
         }
         /* Kurvenfenster: Hüllkurve bzw. Filterverlauf, wie auf einem kleinen Oszilloskop */
         unsigned p0 = k_pages[k_page].p[0];
-        if (p0 == KL_O1OCT || p0 == KL_LWAVE || p0 == KL_M1 || p0 == KP_G(KG_DLYMIX)) {
+        if (p0 == KL_O1OCT || p0 == KL_O3OCT || p0 == KL_LWAVE || p0 == KL_M1 || p0 == KP_G(KG_DLYMIX)) {
             const uint8_t *L = kp->l[k_layer()];
             frame(14, 186, 212, 44, K_LEDOFF);
             if (p0 == KL_M1) {
@@ -233,14 +234,14 @@ static __attribute__((noinline)) void kaskade_draw(void)
                 }
             } else {
                 /* Wellenform: Oszillatoren 1 und 2 nebeneinander bzw. LFO, je zwei Perioden */
-                unsigned two = p0 == KL_O1OCT;
+                unsigned two = p0 == KL_O1OCT, o3 = p0 == KL_O3OCT;
                 for (unsigned o = 0; o <= two; ++o) {
                     int x0 = two ? 16 + (int)o * 106 : 16, w = two ? 102 : 208, py = 208;
-                    float wv = two ? L[o ? KL_O2WAVE : KL_O1WAVE] / 20.0f : 0;
+                    float wv = o3 ? L[KL_O3WAVE] / 20.0f : two ? L[o ? KL_O2WAVE : KL_O1WAVE] / 20.0f : 0;
                     for (int x = 0; x <= w; x += 2) {
                         float t = (float)x / (float)w * 2.0f; t -= (float)(int)t;
                         float y;
-                        if (!two) {
+                        if (!two && !o3) {
                             static const int8_t sh[8] = {6, -3, 8, -7, 2, -8, 5, -1};
                             unsigned lw = L[KL_LWAVE];
                             y = lw == 0 ? (t < 0.5f ? 4.0f * t - 1.0f : 3.0f - 4.0f * t) : lw == 1 ? (t < 0.5f ? 1.0f : -1.0f)

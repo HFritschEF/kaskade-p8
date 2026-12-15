@@ -19,6 +19,8 @@ enum {
     KL_FA, KL_FD, KL_FS, KL_FR, KL_AA, KL_AD, KL_AS, KL_AR,
     KL_LWAVE, KL_LRATE, KL_LPITCH, KL_LFILT, KL_LPWM,
     KL_GLIDE, KL_ANALOG, KL_VEL, KL_PMFE, KL_PMO2, KL_PMDEST, KL_LEVEL,
+    KL_COUNT_V1,                                      /* so viele hatten Speicherstände bis Dezember 2026 */
+    KL_O3OCT = KL_COUNT_V1, KL_O3WAVE, KL_O3TUNE, KL_M3,   /* dritter Oszillator (neu, am Ende: alte Presets bleiben gültig) */
     KL_COUNT
 };
 /* Parameter für das ganze Instrument. */
@@ -46,6 +48,8 @@ const fm1_param_t *kaskade_layer_param(unsigned p);
 const fm1_param_t *kaskade_global_param(unsigned p);
 const struct kaskade_patch *kaskade_patch_get(void);
 void kaskade_patch_set(const struct kaskade_patch *p);
+/* gespeicherten Klang lesen, auch ältere Formate (bytes = gelesene Länge); 0 = ok */
+int kaskade_patch_import(struct kaskade_patch *d, const void *buf, int bytes);
 /* layer < 0: alle Stimmen-Ebenen */
 void kaskade_layer_edit(int layer, unsigned p, int delta);
 void kaskade_layer_value(int layer, unsigned p, unsigned value);

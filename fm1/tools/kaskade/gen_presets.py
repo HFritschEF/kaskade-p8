@@ -103,7 +103,7 @@ for s_, gv, lv in pres:
 o = ['/* Erzeugt von tools/kaskade/gen_presets.py – nicht von Hand ändern. */',
      'enum { KP_COUNT = %d, KP_CATEGORIES = %d, KP_BYTES = %d };' % (len(pres), len(cats), len(blob)),
      'struct kp_category { const char *name; uint8_t first, size; };',
-     '_Static_assert(KG_COUNT == 14 && KL_COUNT == 39, "Preset-Tabelle passt nicht zu kaskade.h");',
+     '_Static_assert(KG_COUNT == 14 && KL_COUNT == 43, "Preset-Tabelle passt nicht zu kaskade.h");',
      'static const struct kp_category kp_categories[KP_CATEGORIES] = {']
 o += ['    {"%s", %d, %d},' % c for c in cats] + ['};']
 o.append('static const uint8_t kp_data[KP_BYTES] = {')

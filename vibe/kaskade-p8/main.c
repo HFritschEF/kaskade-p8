@@ -17,6 +17,7 @@ static const struct { const char *title; uint8_t p[4]; } PAGES[] = {
     {"USER SOUNDS", {253, 253, 253, 253}},
     {"OSCILLATORS", {KL_O1OCT, KL_O1WAVE, KL_O2OCT, KL_O2WAVE}},
     {"OSC 2 / GLIDE", {KL_O2FREQ, KL_O2FINE, KL_SYNC, KL_GLIDE}},
+    {"OSC 3", {KL_O3OCT, KL_O3WAVE, KL_O3TUNE, KL_M3}},
     {"MIXER", {KL_M1, KL_M2, KL_MSUB, KL_MNOISE}},
     {"LADDER FILTER", {KL_CUT, KL_RES, KL_DRIVE, KL_SLOPE}},
     {"FILTER MOD", {KL_FEG, KL_KBD, KL_HCUT, KL_MFB}},
@@ -30,7 +31,7 @@ static const struct { const char *title; uint8_t p[4]; } PAGES[] = {
     {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), KP_G(KG_VOLUME)}}};
 enum { NPAGES = sizeof PAGES / sizeof PAGES[0] };
 /* Soft keys F1–F6 (auch per Klick in die unterste Zeile): direkte Seiten */
-static const int FPAGE[6] = {0, 1, 2, 5, 8, 13};
+static const int FPAGE[6] = {0, 1, 2, 6, 9, 14};
 static const char *const FNAME[6] = {"PROGRAM", "USER", "OSC", "FILTER", "ENV", "FX"};
 
 
@@ -60,7 +61,7 @@ void vibe_on_init(float sample_rate)
     kaskade_set_rate(sample_rate);
     kaskade_track_set(0);
     struct kaskade_patch p;
-    p.arp_len = 0; if (vibe_store_read("patch", &p, sizeof p) >= (int)sizeof p - 2) kaskade_patch_set(&p);
+    { static uint8_t raw[sizeof p]; if (!kaskade_patch_import(&p, raw, vibe_store_read("patch", raw, sizeof raw))) kaskade_patch_set(&p); }
     vibe_notes(VIBE_NOTES);
     for (int i = 0; i < 6; i++) vibe_label(VB_F1 + i, FNAME[i]);
     sync_browser();
@@ -86,7 +87,8 @@ static void user_action(int load)
     if (load) {
         struct kaskade_patch k;
         k.arp_len = 0;
-        if (vibe_store_read(n, &k, sizeof k) >= (int)sizeof k - 2) { kaskade_patch_set(&k); target = -1; touch(); notice = "LOADED"; }
+        static uint8_t raw[sizeof k];
+        if (!kaskade_patch_import(&k, raw, vibe_store_read(n, raw, sizeof raw))) { kaskade_patch_set(&k); target = -1; touch(); notice = "LOADED"; }
         else notice = "EMPTY SLOT";
     } else notice = vibe_store_write(n, kaskade_patch_get(), sizeof(struct kaskade_patch)) ? "SAVE FAILED" : "SAVED";
     notice_at = vibe_frames();
@@ -181,7 +183,7 @@ static void tap(int x, int y)
     }
 }
 
-static const char *const HELP[] = {"KEYS / MIDI / DAW", "play (up to 6 voices)", "F1-F6 (BOTTOM ROW)", "program, user, osc, filter, env, fx", "LEFT / RIGHT, DATA", "all 14 pages", "CLICK", "mode, voices, lists, LEDs, load / save",
+static const char *const HELP[] = {"KEYS / MIDI / DAW", "play (up to 6 voices)", "F1-F6 (BOTTOM ROW)", "program, user, osc, filter, env, fx", "LEFT / RIGHT, DATA", "all 16 pages", "CLICK", "mode, voices, lists, LEDs, load / save",
     "ENCODER 1-4", "the four values", "ENCODER A", "voice: ALL or V1-V6 (Multi)", "ENCODER B", "next / previous preset",
     "K1 K2 K3 K4 K5 K6", "program, osc, filter, env, lfo, fx", "PAGE USER SOUNDS", "6 own sounds; overwrite / restore a factory preset", "HOME", "this overview"};
 
@@ -423,7 +425,7 @@ void vibe_on_draw(uint16_t *fb)
     if (notice && vibe_frames() - notice_at < 72000) vg_text(notice, 360, 40, VG_SMALL, C_AMBER, VG_RIGHT);
     /* Soft keys F1–F6 in der untersten Zeile */
     for (int i = 0; i < 6; i++) {
-        int x = 12 + i * 76, on = page == FPAGE[i] || (i == 4 && (page == 7 || page == 8)) || (i == 2 && (page == 3 || page == 4)) || (i == 5 && page == 14);
+        int x = 12 + i * 76, on = page == FPAGE[i] || (i == 4 && (page == 8 || page == 9)) || (i == 2 && (page == 3 || page == 4 || page == 5)) || (i == 5 && page == 15);
         vg_frame(x, 288, 70, 26, 2, on ? C_CREAM : 0x3a3833);
         vg_text(FNAME[i], x + 35, 294, VG_SMALL, on ? C_CREAM : C_LINE, VG_CENTER);
         if (on) vg_rect(x + 2, 310, 66, 2, C_LED);

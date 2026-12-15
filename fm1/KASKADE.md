@@ -69,3 +69,13 @@ ARP halten öffnet die Einstellungen; mit ALGORITHM zur dritten Seite **RHYTHM**
 - Der Rhythmus gehört zum Instrument wie das Delay: Er bleibt beim Durchblättern der Presets,
   wird mit dem Projekt (SAVE) und in USER-Klängen gespeichert. Ältere Speicherstände bleiben gültig.
 
+### Dritter Oszillator
+Seite **OSC 3** (EDIT dreimal): Lage 16'–2', Wellenform wie OSC 1/2, Stimmung ±7 Halbtöne in 0,1-Schritten,
+Pegel (0 = aus, kostet dann keine Rechenzeit). Eigene leichte Drift. Ältere Speicherstände werden beim Lesen
+umgerechnet (OSC 3 aus) und beim nächsten Speichern des Sektors ins neue Format gebracht.
+
+### Filter
+Ladder nach Art des Minimoog: Rückkopplung über einen Nachlauf-Pol (Emphasis-Netz), Transistorpaare mit kleiner
+Vorspannung am Eingang und vor der zweiten Stufe. Selbstoszillation ab RESO 98. Angeregt durch FMini-1
+(Guilherme Ruppert, GPL-3.0), eigene Umsetzung.
+
