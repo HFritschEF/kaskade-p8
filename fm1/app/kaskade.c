@@ -354,6 +354,7 @@ struct voice {
     /* Filterkoeffizienten gleiten pro Sample zum nächsten Steuerwert: keine Treppen (Zipper) */
     float dG, dk, d0, d1, d2, d3, dG4, dinv, dGx;
     uint8_t fresh, kill;
+    uint32_t rs;   /* eigener Zufall je Stimme: zwei Kerne rechnen Stimmen gleichzeitig */
     struct wv w1, w2, w3;
 };
 struct lfo { float ph, o, sh; };
@@ -363,7 +364,7 @@ static struct lfo LF[KASKADE_LAYERS], WH;
  * interpoliert (k_frac), damit Tonhöhe und Filter nicht alle 128 Samples springen. */
 static float lP[KASKADE_LAYERS], lF[KASKADE_LAYERS], lW[KASKADE_LAYERS];
 static float lPd[KASKADE_LAYERS], lFd[KASKADE_LAYERS], lWd[KASKADE_LAYERS];
-static float lPn[KASKADE_LAYERS], lFn[KASKADE_LAYERS], lWn[KASKADE_LAYERS], k_frac;
+static float lPn[KASKADE_LAYERS], lFn[KASKADE_LAYERS], lWn[KASKADE_LAYERS];
 /* Cutoff beim Drehen: jeder Rasterschritt wird über die Zeit seit dem vorigen Schritt linear
  * verteilt (20–220 ms). Bei gleichmäßigem Drehen ergibt das eine durchgehende Bewegung ohne
  * Treppe; danach rundet ein kurzer Tiefpass die Knicke. Alles in Oktaven. */
@@ -648,12 +649,14 @@ static KA float lfo(struct lfo *L, float inc, int w)
 
 /* Steuerrate: Tonhöhen, Filterkoeffizienten, Mischung */
 static float k_ctrl_r = 1.0f / CTRL;
-static KA void voice_control(struct voice *v)
+/* Zufall der Stimme (statt des gemeinsamen rnd(), das zwei Kerne gleichzeitig verändern würden) */
+KAI float vrnd(struct voice *v) { uint32_t x = v->rs; x ^= x << 13; x ^= x >> 17; x ^= x << 5; v->rs = x; return (float)(int32_t)x * (1.0f / 2147483648.0f); }
+static KA void voice_control(struct voice *v, float k_frac)
 {
     const struct layer_dsp *L = &LD[v->layer];
     unsigned l = v->layer;
     float an = L->analog;
-    if (rnd() > 0.995f) { v->ta = rnd(); v->tb = rnd(); v->tc = rnd(); }
+    if (vrnd(v) > 0.995f) { v->ta = vrnd(v); v->tb = vrnd(v); v->tc = vrnd(v); }
     v->da += (v->ta - v->da) * 0.002f; v->db += (v->tb - v->db) * 0.002f; v->dc += (v->tc - v->dc) * 0.002f;
     float vf = 1.0f - L->vel + L->vel * v->vel;
     float pe = L->pmfe * v->fe * vf; v->pe = pe;
@@ -697,10 +700,10 @@ static KA void voice_control(struct voice *v)
     v->amp = vf * L->mk * L->gain;
 }
 
-static float tl[FM1_BLOCK_FRAMES], tr[FM1_BLOCK_FRAMES];
+static float tl[FM1_BLOCK_FRAMES], tr[FM1_BLOCK_FRAMES], tl2[FM1_BLOCK_FRAMES], tr2[FM1_BLOCK_FRAMES], k_gv2;
 /* hq = 1: Filterkoeffizienten alle 8 statt 16 Samples und weiche tanh-Sättigung im Ladder.
  * Bis 4 klingende Stimmen rechnet Kaskade so; darüber die sparsame Variante (FM-1-Rechenzeit). */
-KAI void render_voice_q(struct voice *v, float gv, const int hq)
+KAI void render_voice_q(struct voice *v, float gv, const int hq, float *ol, float *orr)
 {
     const struct layer_dsp *L = &LD[v->layer];
     /* v->kill: Stimme über der Überlast-Grenze klingt in ~5 ms aus statt hart abzureißen */
@@ -710,7 +713,7 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
     const float pmo = L->pmo2, bias = 0.02f * L->analog;
     const float pl = GD.pl[v->idx] * gv, pr = GD.pr[v->idx] * gv;
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
-        if ((j & (hq ? CTRL / 2 - 1 : CTRL - 1)) == 0) { k_frac = (float)j * (1.0f / FM1_BLOCK_FRAMES); voice_control(v); }
+        if ((j & (hq ? CTRL / 2 - 1 : CTRL - 1)) == 0) voice_control(v, (float)j * (1.0f / FM1_BLOCK_FRAMES));
         v->G += v->dG; v->k += v->dk; v->c0g += v->d0; v->c1g += v->d1; v->c2g += v->d2; v->c3g += v->d3;
         v->G4 += v->dG4; v->inv += v->dinv; v->Gx += v->dGx;
         /* Hüllkurven */
@@ -742,7 +745,7 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
             float t3 = v->p3 + v->dt3; if (t3 >= 1.0f) t3 -= 1.0f;
             v->p3 = t3; x += m3 * v->o3d; v->o3d = osc(t3, v->dt3, &v->w3, 0);
         }
-        if (mn > 0.0f) { float wn = rnd(); v->nl += (wn - v->nl) * 0.35f; x += mn * v->nl; }   /* Rauschen nur wenn benutzt */
+        if (mn > 0.0f) { float wn = vrnd(v); v->nl += (wn - v->nl) * 0.35f; x += mn * v->nl; }   /* Rauschen nur wenn benutzt */
         x = x * drv + bias;
         if (v->Gh > 0) { float hv = (x - v->h) * v->Gh, lp = hv + v->h; v->h = lp + hv; x -= lp; }
         /* Ladder nach Art des Minimoog: Transistorpaare (weiche Sättigung mit kleiner Vorspannung: etwas
@@ -760,10 +763,18 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
         float y = (slope == 4 ? y4 : slope == 3 ? y3 : slope == 2 ? y2 : y1) * post;
         v->fb = y;
         float ya = y * v->ae * v->amp;
-        tl[j] += ya * pl; tr[j] += ya * pr;
+        ol[j] += ya * pl; orr[j] += ya * pr;
     }
 }
 
+/* Zweiter Kern: dualcore.c setzt die beiden Zeiger, solange er läuft (sonst 0) */
+int (*volatile kaskade_core2)(void (*fn)(uint32_t), uint32_t arg);
+int (*volatile kaskade_core2_wait)(void);
+KA void kaskade_job2(uint32_t m)
+{
+    for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) tl2[j] = tr2[j] = 0.0f;
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (m & (1U << i)) render_voice_q(&V[i], k_gv2, 0, tl2, tr2);
+}
 KA void kaskade_render_add(int32_t *output)
 {
     ++k_blocks;
@@ -822,12 +833,23 @@ KA void kaskade_render_add(int32_t *output)
             if (V[i].act && !V[i].gate && V[i].ae < 0.03f) V[i].kill = 1;
     /* Sparsame Rechnung auf FM-1 und VIBE FM gleich (gleicher Klang zum Vorhören); der Filter
      * gleitet ohnehin pro Sample. Die feinere Variante (hq) brachte lange Pad-Ausklänge in die Überlast. */
-    const unsigned hq = 0; (void)nact;
-    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act) {
-        k_ctrl_r = hq ? 2.0f / CTRL : 1.0f / CTRL;
-        if (hq) render_voice_q(&V[i], gv, 1); else render_voice_q(&V[i], gv, 0);
-        if (V[i].act && V[i].ae > 0.002f) mask |= 1U << i;
+    (void)nact;
+    k_ctrl_r = 1.0f / CTRL;
+    /* Zweiter Kern (falls eingeschaltet): jede zweite klingende Stimme rechnet er in eigene Puffer,
+     * Kern 1 die übrigen; danach wird addiert. Antwortet er nicht, rechnet Kern 1 alles. */
+    unsigned m2 = 0, alt = 0;
+    if (kaskade_core2) {
+        for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act) { if (alt) m2 |= 1U << i; alt ^= 1U; }
+        k_gv2 = gv;
+        if (m2 && !kaskade_core2(kaskade_job2, m2)) m2 = 0;
     }
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act && !(m2 & (1U << i))) render_voice_q(&V[i], gv, 0, tl, tr);
+    if (m2) {
+        if (kaskade_core2_wait()) {   /* Kern 2 ausgefallen: seine Stimmen hier nachholen (Zustand unberührt) */
+            for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (m2 & (1U << i)) render_voice_q(&V[i], gv, 0, tl, tr);
+        } else for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) { tl[j] += tl2[j]; tr[j] += tr2[j]; }
+    }
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act && V[i].ae > 0.002f) mask |= 1U << i;
     active_mask = mask;
     /* Bus: Distortion */
     if (GD.dist > 0.002f) {
@@ -954,6 +976,7 @@ KC void kaskade_init(void)
         V[i].idx = (uint8_t)i;
         /* „Analog“: feste Verstimmung je Stimme, bei 100 % höchstens ±8 Cent (vorher ±50 Cent – zu viel) */
         V[i].c1 = rnd() * 0.08f; V[i].c2 = rnd() * 0.08f; V[i].c3 = rnd() * 0.08f; V[i].bias = rnd() * 0.02f;
+        V[i].rs = 0x9e3779b9U * (i + 1U) | 1U;
     }
     defaults(&patch);
     kaskade_preset_load(0, -1);

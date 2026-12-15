@@ -362,6 +362,7 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
     sig ^= metro ? (((mb << 1) | mf) + 1U) << 28 : 0;
     sig ^= lstate == 1 ? ((frame_time / 250U) & 1U) << 31 : 0;
     int bars = synth_battery_bars();
+    sig ^= (uint32_t)dc_on() * 0x2545f491U;
     unsigned bl_blink = bars == 0 && ((frame_time / 500U) & 1U);
     sig ^= (uint32_t)(bars + 2 + 5 * (int)bl_blink) * 0x9e3779b9U;
     if (sig == cache->header_cache) return;
@@ -401,6 +402,7 @@ static __attribute__((noinline)) void synth_header(const struct groove_view *v)
         else if (dirty) text(118, 20, "SAVE?", 1, AMBER, BACK);
     } else if (dirty) text(134, 12, "SAVE?", 1, AMBER, BACK);
     if (arp) text(174, 12, "ARP", 1, K_LED, BACK);
+    if (dc_on()) text(176, 22, "2C", 1, K_LINE, BACK);   /* zweiter Kern rechnet mit */
     /* Akku-Symbol rechts oben: drei Balken, fast leer orange, leer rot blinkend */
     if (bars >= 0) {
         uint16_t c = bars >= 2 ? K_CREAM : bars == 1 ? AMBER : K_LED;
@@ -736,6 +738,21 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
             }
             rec_st = 0;
         }
+    }
+    /* OCT - und OCT + zusammen 2 s halten: zweiter Prozessorkern an/aus (Beta, nach jedem Einschalten aus) */
+    {
+        static uint32_t c2_ms; static unsigned c2_done;
+        const uint32_t both = BUTTON(OCT_DOWN) | BUTTON(OCT_UP);
+        if ((controls->buttons & both) == both) {
+            if (!c2_ms) c2_ms = now | 1U;
+            else if (!c2_done && now - c2_ms >= 2000U) {
+                c2_done = 1; notice_until = now + 3000U;
+                if (dc_on()) { dc_stop(); notice = "2 CORES OFF"; }
+                else notice = dc_start() ? "CORE 2 FAILED - 1 CORE" : "2 CORES ON (BETA)";
+            }
+        } else { c2_ms = 0; c2_done = 0; }
+        static unsigned c2_seen;
+        if (dc_failed() && !c2_seen) { c2_seen = 1; notice = "CORE 2 FAILED - 1 CORE"; notice_until = now + 3000U; }
     }
     if (synth_dark) goto play;   /* im Dunkeln: nur spielen */
     /* Notaus wie überall: HOME + PLAY */

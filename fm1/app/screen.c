@@ -1361,6 +1361,14 @@ static __attribute__((noinline)) void edit_page_draw(unsigned visible)
     }
 }
 #include "kaskade_ui.inc"
+#if defined(FM1_OPEN_WEB) || defined(FM1_HOST_TEST)
+static int dc_start(void) { return -1; }
+static void dc_stop(void) {}
+static int dc_on(void) { return 0; }
+static int dc_failed(void) { return 0; }
+#else
+#include "dualcore.h"
+#endif
 #include "synth_ui.inc"
 static __attribute__((noinline, cold, minsize)) void boot_draw(void)
 {

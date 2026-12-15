@@ -87,6 +87,10 @@ void kaskade_route(unsigned on, unsigned live_layer);   /* an: Tasten/Arp/MIDI s
 unsigned kaskade_routed(void);
 void kaskade_loop_note(unsigned layer, unsigned note, unsigned vel);   /* vel 0 = loslassen */
 int kaskade_arp_take(unsigned *note, unsigned *vel);    /* gespielte Arp-Noten für die Aufnahme */
+/* Zweiter Prozessorkern (dualcore.c): solange gesetzt, rechnet er einen Teil der Stimmen */
+extern int (*volatile kaskade_core2)(void (*fn)(uint32_t), uint32_t arg);   /* 1 = Auftrag angenommen */
+extern int (*volatile kaskade_core2_wait)(void);                            /* 0 = fertig, sonst ausgefallen */
+FM1_AUDIO_CODE void kaskade_job2(uint32_t voices);
 FM1_AUDIO_CODE void kaskade_render_add(int32_t *output);
 
 /* ---- Speicher je Projektplatz (Control-Task, Flash) ---- */
