@@ -5,6 +5,7 @@ import json, math, os, re, sys
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
 import library as L
+from osc3 import OSC3
 
 D = {p[0]: p[6] for p in L.PARAMS}
 trim_f = os.path.join(here, 'fm_trim.json')
@@ -35,6 +36,8 @@ def layer(v, cat, name):
             int(g('pmfreq')) | int(g('pmshape')) << 1 | int(g('pmlpf')) << 2,
             cl(lev.get((cat, name), 0) * 2 + 48, 0, 84)]
     assert len(out) == 39, len(out)
+    o3 = OSC3.get(name)   # dritter Oszillator (osc3.py), sonst aus
+    out += [cl(o3[0] + 1, 0, 3), cl(o3[1] * 20, 0, 60), cl(o3[2] * 10 + 70, 0, 140), cl(o3[3] * 100, 0, 100)] if o3 else [1, 20, 70, 0]
     return out
 
 def glob(v):
@@ -78,19 +81,19 @@ for cname, plist in L.LIBRARY:
         s = short(nm); k = 2
         while s in names: s = s[:10] + str(k); k += 1
         names.add(s)
-        lv = layer(v, cname, nm); lv[-1] = cl(lv[-1] + 2 * trim.get(str(base + k0), 0), 0, 84)
+        lv = layer(v, cname, nm); lv[38] = cl(lv[38] + 2 * trim.get(str(base + k0), 0), 0, 84)   # 38 = LEVEL
         pres.append((s, glob(v), lv)); fullidx.append(base + k0)
 
 # Kompakt: je Preset nur die Abweichungen von den Grundwerten aus kaskade.c
 # (Programmspeicher des FM-1 ist knapp). Paare (Parameter, Wert), 0xff = Ende;
-# Parameter 0..38 = Stimmen-Ebene, 64+i = Instrument.
+# Parameter 0..42 = Stimmen-Ebene, 64+i = Instrument.
 src = open(os.path.join(here, '..', '..', 'app', 'kaskade.c')).read()
 def defs(table):
     body = src[src.index(table):]; body = body[body.index('{') + 1: body.index('};')]
     # {"NAME", max, default, …} – max darf ein Ausdruck sein (z. B. KASKADE_HAS_MULTI ? 3 : 2)
     return [int(m.group(1)) for m in re.finditer(r'\{"[^"]*", [^,]+, (\d+)', body)]
 LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
-assert len(LDEF) == 39 and len(GDEF) == 14, (len(LDEF), len(GDEF))
+assert len(LDEF) == 43 and len(GDEF) == 14, (len(LDEF), len(GDEF))
 blob, offs = [], []
 for s_, gv, lv in pres:
     offs.append(len(blob))
