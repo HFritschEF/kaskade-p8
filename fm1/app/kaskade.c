@@ -703,7 +703,7 @@ static KA void voice_control(struct voice *v, float k_frac)
 static float tl[FM1_BLOCK_FRAMES], tr[FM1_BLOCK_FRAMES], tl2[FM1_BLOCK_FRAMES], tr2[FM1_BLOCK_FRAMES], k_gv2;
 /* hq = 1: Filterkoeffizienten alle 8 statt 16 Samples und weiche tanh-Sättigung im Ladder.
  * Bis 4 klingende Stimmen rechnet Kaskade so; darüber die sparsame Variante (FM-1-Rechenzeit). */
-KAI void render_voice_q(struct voice *v, float gv, const int hq, float *ol, float *orr)
+static KA void render_voice_q(struct voice *v, float gv, const int hq, float *ol, float *orr)   /* einmal im RAM, beide Kerne rufen sie */
 {
     const struct layer_dsp *L = &LD[v->layer];
     /* v->kill: Stimme über der Überlast-Grenze klingt in ~5 ms aus statt hart abzureißen */
