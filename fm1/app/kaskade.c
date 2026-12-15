@@ -278,6 +278,15 @@ static KC void derive_global(void)
  * ====================================================================== */
 /* Kubische Sättigung ohne Division für den Ladder: |x| <= 1,5, Steigung 1 bei 0 */
 KAI float Tc(float x) { return x < -1.5f ? -1.0f : x > 1.5f ? 1.0f : x - 0.148148f * x * x * x; }
+/* Transistorpaar: Sättigung mit kleiner Vorspannung, der Gleichanteil der Vorspannung abgezogen */
+#define P_BIAS 0.06f
+#define P_OFF (P_BIAS - 0.148148f * P_BIAS * P_BIAS * P_BIAS)
+#define K_SING 2.97f
+KAI float P(float x)
+{
+    x += P_BIAS; x = x < -1.5f ? -1.5f : x; x = x > 1.5f ? 1.5f : x;   /* ohne Sprünge: wird zu min/max */
+    return x - 0.148148f * x * x * x - P_OFF;
+}
 KAI float T(float x) { return x < -3.0f ? -1.0f : x > 3.0f ? 1.0f : x * (27.0f + x * x) / (27.0f + 9.0f * x * x); }
 /* 2^x, Fehler < 0.01 % auf [-30, 30] */
 KAI float e2(float x)
@@ -337,9 +346,9 @@ struct voice {
     float fe, ae, s0, s1, s2, s3, h;
     float da, db, dc, ta, tb, tc, c1, c2, bias;
     /* Steuerrate */
-    float dt1, dt2, G, k, Gh, c0g, c1g, c2g, c3g, G4, inv, pe, sh1, amp;
+    float dt1, dt2, G, k, Gh, c0g, c1g, c2g, c3g, G4, inv, pe, sh1, amp, Gx, sx;
     /* Filterkoeffizienten gleiten pro Sample zum nächsten Steuerwert: keine Treppen (Zipper) */
-    float dG, dk, d0, d1, d2, d3, dG4, dinv;
+    float dG, dk, d0, d1, d2, d3, dG4, dinv, dGx;
     uint8_t fresh, kill;
     struct wv w1, w2;
 };
@@ -658,16 +667,21 @@ static KA void voice_control(struct voice *v)
              + (v->dc * 0.06f) * an + (L->pmlpf ? pe * 5.0f : 0);
     float hz = e2(co); if (hz < 8.0f) hz = 8.0f; else if (hz > 19000.0f) hz = 19000.0f;
     float g = tanp(PI_F * hz / KSR), G = g / (1.0f + g), b = 1.0f - G;
-    float k = 4.0f * L->res * 1.02f;
-    float c0 = G * G * G * b, c1 = G * G * b, c2 = G * b, G4 = G * G * G * G, inv = 1.0f / (1.0f + k * G4);
+    /* Rückkopplung über einen Nachlauf-Pol wie das Emphasis-Netz des Minimoog (Pol bei 0,76 × Stufenpol):
+     * die Resonanz singt etwas über der Eckfrequenz, der Bass bleibt bei hoher Resonanz voller.
+     * Mit dem Pol singt der Ladder schon bei k ≈ K_SING statt 4. */
+    float gx = 0.76f * g, Gx = gx / (1.0f + gx);
+    float k = K_SING * L->res * 1.02f;
+    float c0 = G * G * G * b, c1 = G * G * b, c2 = G * b, G4 = G * G * G * G, inv = 1.0f / (1.0f + k * Gx * G4);
     if (v->fresh) {
         v->fresh = 0;
-        v->G = G; v->k = k; v->c0g = c0; v->c1g = c1; v->c2g = c2; v->c3g = b; v->G4 = G4; v->inv = inv;
-        v->dG = v->dk = v->d0 = v->d1 = v->d2 = v->d3 = v->dG4 = v->dinv = 0;
+        v->G = G; v->k = k; v->c0g = c0; v->c1g = c1; v->c2g = c2; v->c3g = b; v->G4 = G4; v->inv = inv; v->Gx = Gx;
+        v->dG = v->dk = v->d0 = v->d1 = v->d2 = v->d3 = v->dG4 = v->dinv = v->dGx = 0;
     } else {
         const float r = k_ctrl_r;   /* 1 / Steuerintervall */
         v->dG = (G - v->G) * r; v->dk = (k - v->k) * r; v->d0 = (c0 - v->c0g) * r; v->d1 = (c1 - v->c1g) * r;
         v->d2 = (c2 - v->c2g) * r; v->d3 = (b - v->c3g) * r; v->dG4 = (G4 - v->G4) * r; v->dinv = (inv - v->inv) * r;
+        v->dGx = (Gx - v->Gx) * r;
     }
     if (L->hcutoct > 0) { float hh = e2(L->hcutoct + 0.5f * ((float)v->note - 60.0f) / 12.0f); if (hh > 19000.0f) hh = 19000.0f; float gh = tanp(PI_F * hh / KSR); v->Gh = gh / (1.0f + gh); }
     else v->Gh = 0;
@@ -689,7 +703,7 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
         if ((j & (hq ? CTRL / 2 - 1 : CTRL - 1)) == 0) { k_frac = (float)j * (1.0f / FM1_BLOCK_FRAMES); voice_control(v); }
         v->G += v->dG; v->k += v->dk; v->c0g += v->d0; v->c1g += v->d1; v->c2g += v->d2; v->c3g += v->d3;
-        v->G4 += v->dG4; v->inv += v->dinv;
+        v->G4 += v->dG4; v->inv += v->dinv; v->Gx += v->dGx;
         /* Hüllkurven */
         if (v->fst == 1) { v->fe += (1.3f - v->fe) * cfa; if (v->fe >= 1.0f) { v->fe = 1.0f; v->fst = 2; } }
         else if (v->fst == 2) v->fe += (fs - v->fe) * cfd;
@@ -718,15 +732,18 @@ KAI void render_voice_q(struct voice *v, float gv, const int hq)
         if (mn > 0.0f) { float wn = rnd(); v->nl += (wn - v->nl) * 0.35f; x += mn * v->nl; }   /* Rauschen nur wenn benutzt */
         x = x * drv + bias;
         if (v->Gh > 0) { float hv = (x - v->h) * v->Gh, lp = hv + v->h; v->h = lp + hv; x -= lp; }
-        /* Ladder: lineare Schätzung der Rückkopplung, Sättigung am Eingang */
-        const float G = v->G;
+        /* Ladder nach Art des Minimoog: Transistorpaare (weiche Sättigung mit kleiner Vorspannung: etwas
+         * 2. Harmonische) am Eingang und vor der zweiten Stufe – dort ist der Pegel am höchsten; die hinteren
+         * Stufen linear (spart ein Drittel der Mehrkosten). Rückkopplung über den Nachlauf-Pol, ohne Verzögerung gelöst. */
+        const float G = v->G, Gx = v->Gx;
         float S = v->c0g * v->s0 + v->c1g * v->s1 + v->c2g * v->s2 + v->c3g * v->s3;
-        float y4 = (v->G4 * x + S) * v->inv;
-        float u = hq ? T(x - v->k * y4) : Tc(x - v->k * y4);
+        float u = (x - v->k * (Gx * S + (1.0f - Gx) * v->sx)) * v->inv;
+        u = P(u);
         float vv = (u - v->s0) * G, y1 = vv + v->s0; v->s0 = y1 + vv;
-        vv = ((hq ? T(y1) : Tc(y1)) - v->s1) * G; float y2 = vv + v->s1; v->s1 = y2 + vv;
+        vv = (P(y1) - v->s1) * G; float y2 = vv + v->s1; v->s1 = y2 + vv;
         vv = (y2 - v->s2) * G; float y3 = vv + v->s2; v->s2 = y3 + vv;
-        vv = (y3 - v->s3) * G; y4 = vv + v->s3; v->s3 = y4 + vv;
+        vv = (y3 - v->s3) * G; float y4 = vv + v->s3; v->s3 = y4 + vv;
+        vv = (y4 - v->sx) * Gx; v->sx += vv + vv;
         float y = (slope == 4 ? y4 : slope == 3 ? y3 : slope == 2 ? y2 : y1) * post;
         v->fb = y;
         float ya = y * v->ae * v->amp;
