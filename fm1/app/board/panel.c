@@ -48,3 +48,7 @@ void fm1_led_set(unsigned key, int on)
 {
     fm1_led_key(key, on);
 }
+
+/* Zweiter Prozessorkern (Kaskade): hier eingebunden, weil diese Datei ohne LTO übersetzt wird –
+ * der Einstieg in dualcore.S verweist auf dc_c1_main und dc_c1_trace. */
+#include "dualcore.inc"
