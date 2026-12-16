@@ -31,6 +31,8 @@ enum {
 enum {
     KG_MODE, KG_MVOICES /* Stimmenzahl 4/5/6 (auch Poly/Unison) */, KG_UDET, KG_DIST, KG_SPREAD, KG_FX, KG_FXMIX, KG_FXRATE, KG_FXDEPTH,
     KG_VOLUME, KG_BEND, KG_DLYMIX, KG_DLYDIV, KG_DLYFB,
+    KG_COUNT_V2,                      /* bis B5 gespeicherte Klänge endeten hier */
+    KG_RVMIX = KG_COUNT_V2, KG_RVDEC, /* Hall (B6) */
     KG_COUNT
 };
 enum { KASKADE_POLY, KASKADE_MONO, KASKADE_UNISON, KASKADE_MULTI };

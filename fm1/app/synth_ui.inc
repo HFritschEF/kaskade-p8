@@ -794,7 +794,11 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
     if (pressed & BUTTON(SCL)) k_jump("LADDER FILTER", "FILTER MOD");
     if (pressed & BUTTON(ENV)) k_jump("FILTER ENV", "AMP ENV");
     if (pressed & BUTTON(LFO)) k_jump("LFO", "POLY MOD");
+#if KASKADE_VOICES_N > 6
+    if (pressed & BUTTON(FX)) k_jump3("MOD FX", "DELAY", "REVERB");
+#else
     if (pressed & BUTTON(FX)) k_jump("MOD FX", "DELAY");
+#endif
     if (pressed & BUTTON(GLO)) k_jump("USER SOUNDS", 0);
     /* SEQ: Loopstation öffnen; dort tippt SEQ das Tempo */
     if (pressed & BUTTON(SEQ)) { if (page == LOOPS) groove_screen_tap(now); else page = LOOPS; }

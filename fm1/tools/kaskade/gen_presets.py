@@ -49,7 +49,13 @@ def glob(v):
     g = lambda k: v.get(k, D[k])
     return [cl(g('mode'), 0, 3), cl(g('mvoices') - 4, 0, 2), cl(g('udet') * 100, 0, 60), cl(g('dist') * 100, 0, 100),
             cl(g('spread') * 100, 0, 100), cl(g('fxa'), 0, 3), cl(g('fxam') * 100, 0, 100),
-            lg(g('fxar'), .05, 200, 127), cl(g('fxad') * 100, 0, 100), 89, {2: 0, 7: 1, 12: 2}.get(g('bendr'), 0)]
+            lg(g('fxar'), .05, 200, 127), cl(g('fxad') * 100, 0, 100), 89, {2: 0, 7: 1, 12: 2}.get(g('bendr'), 0),
+            GDEF[11], GDEF[12], GDEF[13]] + hall_g(v)
+
+# Hall der Bibliothek (hall(Mix, Fahne)) -> REVERB / DECAY (B6, nur Kaskade Raw hört ihn)
+def hall_g(v):
+    if v.get('fxb') != 3: return [GDEF[14], GDEF[15]]
+    return [cl(v.get('fxbm', .3) * 100, 0, 100), cl(v.get('fxbf', .6) * 100, 0, 100)]
 
 def short(n):
     n = n.upper()
@@ -71,6 +77,14 @@ for line in KEEP.splitlines():
     else:
         for x in line.split(';'):
             if '=' in x: k, v = x.split('='); quota[k.strip().upper()] = int(v)
+src = open(os.path.join(here, '..', '..', 'app', 'kaskade.c')).read()
+def defs(table):
+    body = src[src.index(table):]; body = body[body.index('{') + 1: body.index('};')]
+    # {"NAME", max, default, …} – max darf ein Ausdruck sein (z. B. KASKADE_HAS_MULTI ? 3 : 2)
+    # MV_ALL: „alle Stimmen“, in den Presets als 2 (= 6 im FM1-Open-Build) gespeichert
+    return [int({'MV_ALL': '2'}.get(m.group(1), m.group(1))) for m in re.finditer(r'\{"[^"]*", [^,]+, (\w+)', body)]
+LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
+assert len(LDEF) == 43 and len(GDEF) == 16, (len(LDEF), len(GDEF))
 cats, pres, names, full, fullidx = [], [], set(), 0, []
 for cname, plist in L.LIBRARY:
     base = full; full += len(plist)
@@ -93,14 +107,6 @@ for cname, plist in L.LIBRARY:
 # Kompakt: je Preset nur die Abweichungen von den Grundwerten aus kaskade.c
 # (Programmspeicher des FM-1 ist knapp). Paare (Parameter, Wert), 0xff = Ende;
 # Parameter 0..42 = Stimmen-Ebene, 64+i = Instrument.
-src = open(os.path.join(here, '..', '..', 'app', 'kaskade.c')).read()
-def defs(table):
-    body = src[src.index(table):]; body = body[body.index('{') + 1: body.index('};')]
-    # {"NAME", max, default, …} – max darf ein Ausdruck sein (z. B. KASKADE_HAS_MULTI ? 3 : 2)
-    # MV_ALL: „alle Stimmen“, in den Presets als 2 (= 6 im FM1-Open-Build) gespeichert
-    return [int({'MV_ALL': '2'}.get(m.group(1), m.group(1))) for m in re.finditer(r'\{"[^"]*", [^,]+, (\w+)', body)]
-LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
-assert len(LDEF) == 43 and len(GDEF) == 14, (len(LDEF), len(GDEF))
 blob, offs = [], []
 for s_, gv, lv in pres:
     offs.append(len(blob))
@@ -113,7 +119,7 @@ for s_, gv, lv in pres:
 o = ['/* Erzeugt von tools/kaskade/gen_presets.py – nicht von Hand ändern. */',
      'enum { KP_COUNT = %d, KP_CATEGORIES = %d, KP_BYTES = %d };' % (len(pres), len(cats), len(blob)),
      'struct kp_category { const char *name; uint8_t first, size; };',
-     '_Static_assert(KG_COUNT == 14 && KL_COUNT == 43, "Preset-Tabelle passt nicht zu kaskade.h");',
+     '_Static_assert(KG_COUNT == 16 && KL_COUNT == 43, "Preset-Tabelle passt nicht zu kaskade.h");',
      'static const struct kp_category kp_categories[KP_CATEGORIES] = {']
 o += ['    {"%s", %d, %d},' % c for c in cats] + ['};']
 o.append('static const uint8_t kp_data[KP_BYTES] = {')

@@ -24,7 +24,11 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"VOICE", {KL_ANALOG, KL_VEL, KP_G(KG_UDET), KP_G(KG_BEND)}},
     {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_VOLUME), 250}},   /* 250: leer (SPREAD entfernt) */
     {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}},
-    {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), 252}}};   /* 252: Tempo */
+    {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), 252}},   /* 252: Tempo */
+#if KASKADE_VOICES_N > 6
+    {"REVERB", {KP_G(KG_RVMIX), KP_G(KG_RVDEC), 250, 250}},   /* Hall: nur Kaskade Raw (zwei Kerne) */
+#endif
+};
 enum { K_PAGES = sizeof k_pages / sizeof k_pages[0] };
 static unsigned k_page, k_cat, k_sel, k_user;
 static int k_target;   /* -1: alle Stimmen (in groove_screen_init gesetzt) */
