@@ -12,13 +12,13 @@ def run(tool,*args):
 base=['-target','pi32v2','-ffunction-sections','-fno-builtin','-Wall','-Wno-unused-function']
 fpu=['-mcpu=r3','-mfprev1','-ffp-contract=off','-cl-single-precision-constant']
 inc=['-Ikaskade','-Ikaskade/shim','-Ifirmware/hal','-Ifirmware','-I../fm1/app']
-kdefs=['-DKASKADE_RAW=1','-DKASKADE_SYNTH=1']
+kdefs=['-DKASKADE_RAW=1','-DKASKADE_SYNTH=1','-DMC_DUAL_CORE=1']   # MC_DUAL_CORE: PC-Fenster der Wächter schließt .c1_text ein (fm1_guard.h)
 try:
     version=run('pi32v2/bin/clang','--version')
     units=[('firmware/crt0.S','crt0',['-Os']),('firmware/hal/fm1_vec.S','vec',['-Os']),('firmware/hal/fm1_isr.S','isr',['-Os']),
            ('firmware/hal/fm1_cpu1.S','cpu1',['-Os']),
            ('kaskade/app.c','app',['-Os',*fpu,*inc,*kdefs]),
-           ('kaskade/k_cpu1.c','k_cpu1',['-Os','-Ikaskade','-Ifirmware/hal']),
+           ('kaskade/k_cpu1.c','k_cpu1',['-Os','-DMC_DUAL_CORE=1','-Ikaskade','-Ifirmware/hal']),
            ('firmware/update/ota_flash.c','ota_flash',['-Os','-Ifirmware/hal','-Isrc']),
            ('../fm1/app/kaskade.c','kaskade',['-O2',*fpu,*inc,*kdefs,'-Wno-error'])]
     objects=[]
