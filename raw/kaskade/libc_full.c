@@ -109,14 +109,14 @@ float expf(float x) { return k_expf(x); }
 float sinf(float x) { return k_sinf(x); }
 float cosf(float x) { return k_sinf(x + 1.57079633f); }
 
-/* Atomarer Vergleich-und-Tausch (midi_router.c): mit gesperrten Unterbrechungen; Kern 2 rührt das nicht an */
-uint32_t __sync_val_compare_and_swap_4(volatile void *p, uint32_t expected, uint32_t desired)
+/* Atomarer Vergleich-und-Tausch (midi_router.c): mit gesperrten Unterbrechungen; Kern 2 rührt das nicht an.
+ * Unter anderem C-Namen, weil clang die __sync-Namen als eingebaut betrachtet. */
+uint32_t k_cas4(volatile uint32_t *q, uint32_t expected, uint32_t desired) __asm__("__sync_val_compare_and_swap_4");
+uint32_t k_cas4(volatile uint32_t *q, uint32_t expected, uint32_t desired)
 {
     uint32_t f; __asm__ volatile("%0 = icfg" : "=r"(f)); __asm__ volatile("cli" ::: "memory");
-    volatile uint32_t *q = p; uint32_t v = *q;
+    uint32_t v = *q;
     if (v == expected) *q = desired;
     __asm__ volatile("icfg = %0" ::"r"(f) : "memory");
     return v;
 }
-_Bool __sync_bool_compare_and_swap_4(volatile void *p, uint32_t expected, uint32_t desired)
-{ return __sync_val_compare_and_swap_4(p, expected, desired) == expected; }
