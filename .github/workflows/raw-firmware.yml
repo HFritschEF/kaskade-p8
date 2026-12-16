@@ -19,7 +19,7 @@ jobs:
       - name: Firmware bauen
         env:
           JIELI_TOOLCHAIN: /tmp/tc/jieli-linux-toolchains-20260730.1
-        run: make target
+        run: python3 tools/build_kaskade.py
       - name: Paket (.fwsc) bauen und Lader simulieren
         env:
           JIELI_TOOLCHAIN: /tmp/tc/jieli-linux-toolchains-20260730.1
@@ -33,11 +33,12 @@ jobs:
           build/ldr-test build/previous-test-only.fwsc build/mc-1-EXPERIMENTAL.fwsc
           cc -O1 -g -std=c11 -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all tests/ota_test.c -o build/test-ota-sanitized
           build/test-ota-sanitized build/mc-1-EXPERIMENTAL.fwsc
+          cp build/mc-1-EXPERIMENTAL.fwsc build/Kaskade-Raw-A.fwsc
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Kaskade-Raw-NICHT-INSTALLIEREN
           path: |
-            raw/build/*.fwsc
+            raw/build/Kaskade-Raw-A.fwsc
             raw/build/*.json
-            raw/build/mc-1.symbols
+            raw/build/kaskade.symbols

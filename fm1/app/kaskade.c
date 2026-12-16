@@ -13,6 +13,8 @@
 #include "kaskade.h"
 #ifdef KASKADE_VIBE
 #define GROOVE_TRACKS 8   /* VIBE-FM-Ausgabe: eine Spur, kein FM1-Projektspeicher */
+#elif defined(KASKADE_RAW)
+#include "raw_instrument.h"   /* Kaskade Raw: offene FM-1-Hardware-Schicht ohne SDK (raw/kaskade) */
 #else
 #include "instrument.h"
 #endif
