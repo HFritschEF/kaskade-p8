@@ -1,0 +1,31 @@
+name: Rettung (Transporter, Update-Vermerk)
+on:
+  push:
+    paths: ['raw/recovery/**', '.github/workflows/rescue-transporter.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi build-essential
+      - name: FM-1 Transporter (kurogedelic, MIT) an festem Stand
+        run: |
+          git clone https://github.com/kurogedelic/FM-1-transporter /tmp/tr
+          git -C /tmp/tr checkout 14fd4dfe08b5afb403693142b07fcb21a95092ba
+          git -C /tmp/tr submodule update --init
+          python3 raw/recovery/patch_transporter.py /tmp/tr
+          git -C /tmp/tr diff
+      - run: git clone --depth 1 --branch 2.2.0 --recurse-submodules --shallow-submodules https://github.com/raspberrypi/pico-sdk $HOME/pico-sdk
+      - name: Bauen (XIAO RP2040)
+        run: |
+          cd /tmp/tr
+          cmake -S . -B build -DPICO_SDK_PATH=$HOME/pico-sdk -DPICO_BOARD=seeed_xiao_rp2040
+          make -C build -j4 fm1_transporter
+          mkdir -p $GITHUB_WORKSPACE/dist
+          cp build/fm1_transporter.uf2 $GITHUB_WORKSPACE/dist/fm1_transporter_xiao_kaskade_rettung.uf2
+          cp $GITHUB_WORKSPACE/raw/recovery/clear_record.py $GITHUB_WORKSPACE/dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kaskade-Rettung
+          path: dist/*
