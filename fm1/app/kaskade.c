@@ -60,7 +60,17 @@ static const char *const n_slope[] = {"6 DB", "12 DB", "18 DB", "24 DB"};
 static const char *const n_lfo[] = {"TRI", "SQUARE", "SAW", "RAMP", "S&H"};
 static const char *const n_pm[] = {"NONE", "FREQ", "SHAPE", "FRQ+SHP", "FILTER", "FRQ+FLT", "SHP+FLT", "ALL"};
 static const char *const n_mode[] = {"POLY", "MONO", "UNISON", "MULTI"};
+#if KASKADE_VOICES_N > 6
+static const char *const n_mv[] = {"4", "5", "6", "8", "10", "12"};
+static const uint8_t mv_val[] = {4, 5, 6, 8, 10, 12};
+#define MV_MAX 5
+#else
 static const char *const n_mv[] = {"4", "5", "6"};
+static const uint8_t mv_val[] = {4, 5, 6};
+#define MV_MAX 2
+#endif
+_Static_assert(sizeof mv_val == MV_MAX + 1 && KASKADE_VOICES_N <= 32, "Stimmen");
+unsigned kaskade_voice_count(unsigned g) { return mv_val[g > MV_MAX ? MV_MAX : g]; }
 static const char *const n_fx[] = {"OFF", "CHORUS", "ENSEMBLE", "FLANGER"};
 static const char *const n_bend[] = {"2", "7", "12"};
 static const char *const n_div[] = {"1/16", "1/8T", "1/8", "1/8D", "1/4"};
@@ -78,7 +88,7 @@ static const fm1_param_t layer_params[KL_COUNT] = {
     {"PM FENV", 100, 50, 0}, {"PM OSC2", 100, 50, 0}, {"PM DEST", 7, 0, n_pm}, {"LEVEL", 84, 51, 0},
     {"OSC3 OCT", 3, 1, n_oct}, {"OSC3 WAV", 60, 20, 0}, {"OSC3 TUN", 140, 70, 0}, {"OSC3 LVL", 100, 0, 0}};
 static const fm1_param_t global_params[KG_COUNT] = {
-    {"MODE", KASKADE_HAS_MULTI ? 3 : 2, 0, n_mode}, {"VOICES", 2, 2, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
+    {"MODE", KASKADE_HAS_MULTI ? 3 : 2, 0, n_mode}, {"VOICES", MV_MAX, MV_MAX, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
     {"SPREAD", 100, 50, 0}, {"MOD FX", 3, 0, n_fx}, {"FX MIX", 100, 40, 0}, {"FX RATE", 127, 60, 0},
     {"FX DEPTH", 100, 50, 0}, {"VOLUME", 127, 89, 0}, {"BEND", 2, 0, n_bend},
     {"DLY MIX", 100, 0, 0}, {"DLY TIME", 4, 2, n_div}, {"FEEDBACK", 100, 40, 0}};
@@ -257,7 +267,7 @@ static KC void derive_layer(unsigned l)
 static KC void derive_global(void)
 {
     const uint8_t *g = patch.g;
-    GD.mode = g[KG_MODE]; GD.mvoices = 4 + g[KG_MVOICES]; GD.fx = g[KG_FX];
+    GD.mode = g[KG_MODE]; GD.mvoices = (int)kaskade_voice_count(g[KG_MVOICES]); GD.fx = g[KG_FX];
 #if KASKADE_HAS_MULTI && KASKADE_MULTI_LAYERS < 6
     if (GD.mode == KASKADE_MULTI && GD.mvoices > KASKADE_LAYERS) GD.mvoices = KASKADE_LAYERS;
 #endif
@@ -272,9 +282,9 @@ static KC void derive_global(void)
     /* SPREAD wirkt nicht mehr: die Stimmen standen unterschiedlich weit außen und klangen dadurch
      * unterschiedlich laut (5 und 6 in der Mitte leiser). Alle Stimmen jetzt in der Mitte. */
     float sp = 0.0f;
-    static const float pos[KASKADE_VOICES] = {-1.0f, 1.0f, -0.6f, 0.6f, -0.2f, 0.2f};
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
-        float a = (pos[i] * sp + 1.0f) * PI_F / 4.0f;
+        float pos = (1.0f - (float)(i / 2U) * (2.4f / (float)KASKADE_VOICES)) * (i & 1U ? 1.0f : -1.0f);
+        float a = (pos * sp + 1.0f) * PI_F / 4.0f;
         GD.pl[i] = kcos(a) * 1.41421f; GD.pr[i] = ksin(a) * 1.41421f;
     }
 }
@@ -595,7 +605,7 @@ static KA KS void handle(uint32_t e)
         return;
     }
     if (cmd == 3) {                                      /* Stimmen-Obergrenze */
-        k_cap = e & 7U;
+        k_cap = e & 31U;
         for (unsigned i = k_cap; i < KASKADE_VOICES; ++i) if (V[i].act) { V[i].gate = V[i].held = 0; V[i].ast = V[i].fst = 3; V[i].kill = 1; }
         return;
     }
@@ -1081,6 +1091,10 @@ KC void kaskade_preset_load(unsigned i, int layer)
     c.g[KG_VOLUME] = keep[0]; c.g[KG_DLYMIX] = keep[1]; c.g[KG_DLYDIV] = keep[2]; c.g[KG_DLYFB] = keep[3];
 #if KASKADE_HAS_MULTI
     if (multi) { c.g[KG_MODE] = KASKADE_MULTI; c.g[KG_MVOICES] = (uint8_t)mv; }
+#endif
+#if KASKADE_VOICES_N > 6
+    /* Werk-Presets kennen nur 4/5/6 Stimmen; "6" (das Maximum dort) heißt hier: alle Stimmen */
+    if (c.g[KG_MVOICES] == 2 && c.g[KG_MODE] != KASKADE_MULTI) c.g[KG_MVOICES] = MV_MAX;
 #endif
     for (unsigned l = 0; l < KASKADE_LAYERS; ++l) { memcpy(c.l[l], pr.l, KL_COUNT); c.layer_preset[l] = (uint8_t)i; }
     memcpy(c.name, pr.name, 12);

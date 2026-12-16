@@ -64,6 +64,8 @@ static volatile uint8_t in_audio;
 static volatile uint32_t milliseconds, deadline_misses, audio_half_changes;
 static volatile uint32_t render_us, peak_us;
 static volatile uint32_t master_q16 = 65536u;
+static volatile uint8_t ovl_req;
+static uint8_t voice_cap = 12;
 static uint8_t flash_ok, irq_ready, audio_on;
 static volatile uint8_t ota_usb_owner;
 static uint32_t ota_poll_tick;
@@ -170,6 +172,8 @@ void fm1_alnk0_irq(void) {
     fm1_audio_ack_half();
     us = (fm1_ticks() - start) / 24u;
     if (us >= FRAMES*1000000u/K_RATE || changed) deadline_misses++;
+    /* Überlast: zweimal hintereinander über 90 % des Budgets -> eine Stimme weniger (Hauptschleife) */
+    { static uint8_t hot; hot = us > FRAMES*900000u/K_RATE ? (uint8_t)(hot + 1u) : 0u; if (hot >= 2u) { ovl_req = 1; hot = 0; } }
     RING_PUBLISH(); in_audio = 0;
 }
 static int read_flash(uint32_t off, void *out, unsigned n) {
@@ -254,7 +258,7 @@ static void draw_all(int force) {
     }
     if (force || h != shown_hash) {
         shown_hash = h;
-        line(0, "KASKADE RAW A11", 0x07ff, 0);
+        line(0, "KASKADE RAW A12", 0x07ff, 0);
         b[0] = 0; cat_u(b, preset + 1); cat(b, " "); cat(b, kaskade_preset_name(preset)); line(2, b, 0xffff, 0);
         b[0] = 0; cat(b, kaskade_category_name(kaskade_preset_category(preset))); cat(b, "  OCT "); cat_u(b, octave); line(3, b, 0x738e, 0);
         b[0] = 0;
@@ -277,7 +281,7 @@ static void draw_all(int force) {
     /* Messwerte: Audio-Interrupt-Zeit (Budget 2902 US je 128 Samples) */
     b[0] = 0; cat(b, "ZEIT "); cat_u(b, render_us); cat(b, " MAX "); cat_u(b, peak_us); line(10, b, 0xffff, 0);
     b[0] = 0; cat(b, "K2 "); cat_u(b, kc1.job_ticks / 24u); cat(b, " MAX "); cat_u(b, kc1.peak_ticks / 24u); cat(b, " N "); cat_u(b, kc1.jobs % 10000u); line(11, b, 0xffff, 0);
-    b[0] = 0; cat(b, "STIMMEN "); cat_u(b, (uint32_t)__builtin_popcount(kaskade_active_mask())); cat(b, " AUSF "); cat_u(b, deadline_misses); line(12, b, 0xffff, 0);
+    b[0] = 0; cat(b, "ST "); cat_u(b, (uint32_t)__builtin_popcount(kaskade_active_mask())); cat(b, "/"); cat_u(b, voice_cap); cat(b, " AUSF "); cat_u(b, deadline_misses); line(12, b, 0xffff, 0);
     b[0] = 0; cat(b, "V "); cat_u(b, sup_before >> 4); cat(b, "/"); cat_u(b, sup_before & 15u); cat(b, ">"); cat_u(b, sup_after >> 4); cat(b, "/"); cat_u(b, sup_after & 15u);
     cat(b, " BAD "); cat_u(b, kc1.bad); line(14, b, 0x738e, 0);
     b[0] = 0; cat(b, "HB "); cat_u(b, kc1.beat % 1000000u); cat(b, " S"); cat_u(b, kc1.stage); cat(b, " J"); cat_u(b, kc1.seen % 1000u); cat(b, "/"); cat_u(b, kc1.sent % 1000u);
@@ -324,7 +328,7 @@ static void enc_turn(unsigned e, int d) {
         int n = (int)preset + d, c = (int)kaskade_preset_count();
         while (n < 0) n += c;
         while (n >= c) n -= c;
-        preset = (unsigned)n; kaskade_preset_load(preset, -1);
+        preset = (unsigned)n; kaskade_preset_load(preset, -1); voice_cap = KASKADE_VOICES;
     } else if (p >= 64) kaskade_global_edit(p - 64, d);
     else kaskade_layer_edit(-1, p, d);
 }
@@ -404,6 +408,7 @@ void fm1_cstart(void) {
         notes = current; (void)held;
         int volume = fm1_adc_read(FM1_ADC_MASTER);
         if (volume >= 0) { uint32_t v = (uint32_t)(volume < 0 ? 0 : volume > 1023 ? 1023 : volume); master_q16 = (uint32_t)((uint64_t)v * v * 65536u / (1023u*1023u)); }
+        if (ovl_req) { ovl_req = 0; voice_cap = (uint8_t)kaskade_overload(); }
         if (now - last_draw >= 100u) { last_draw = now; draw_all(0); }
     }
 }

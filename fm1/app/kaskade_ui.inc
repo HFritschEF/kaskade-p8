@@ -48,7 +48,7 @@ static const char *source_label(unsigned t, unsigned type)
 }
 #if KASKADE_HAS_MULTI
 static unsigned k_layer(void) { return k_target < 0 ? 0U : (unsigned)k_target; }
-static int k_voices(const struct kaskade_patch *kp) { int n = 4 + kp->g[KG_MVOICES]; return n < KASKADE_LAYERS ? n : KASKADE_LAYERS; }
+static int k_voices(const struct kaskade_patch *kp) { int n = (int)kaskade_voice_count(kp->g[KG_MVOICES]); return n < KASKADE_LAYERS ? n : KASKADE_LAYERS; }
 #else
 #define k_layer() 0U
 #endif
@@ -285,7 +285,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
         /* Modus und Stimmen klein, darunter die Belegung der Regler */
         static const char *const mn[4] = {"POLY", "MONO", "UNISON", "MULTI"};
         text(10, 232, "MODE", 1, K_LINE, BACK); text(40, 232, kaskade_routed() ? "LOOPS" : mn[kp->g[KG_MODE] & 3], 1, K_LED, BACK);
-        text(100, 232, "VOICES", 1, K_LINE, BACK); number(142, 232, 4 + kp->g[KG_MVOICES], 1, 1, K_LED, BACK);
+        text(100, 232, "VOICES", 1, K_LINE, BACK); number(142, 232, (int)kaskade_voice_count(kp->g[KG_MVOICES]), 2, 1, K_LED, BACK);
     }
     if (k_pages[k_page].p[0] == 253)
         for (unsigned col = 0; col < 4; ++col) {

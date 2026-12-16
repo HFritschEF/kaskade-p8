@@ -10,7 +10,11 @@
 #include "kaskade_config.h"
 #define KASKADE_HAS_MULTI (KASKADE_MULTI_LAYERS > 0)
 
-enum { KASKADE_VOICES = 6, KASKADE_LAYERS = KASKADE_HAS_MULTI ? KASKADE_MULTI_LAYERS : 1, KASKADE_NONE = 255 };
+/* Stimmenzahl: FM1 Open und VIBE 6; Kaskade Raw (zwei Kerne) 12 */
+#ifndef KASKADE_VOICES_N
+#define KASKADE_VOICES_N 6
+#endif
+enum { KASKADE_VOICES = KASKADE_VOICES_N, KASKADE_LAYERS = KASKADE_HAS_MULTI ? KASKADE_MULTI_LAYERS : 1, KASKADE_NONE = 255 };
 /* Parameter einer Stimmen-Ebene (Layer), als Reglerstellung 0..max. */
 enum {
     KL_O1OCT, KL_O1WAVE, KL_O2OCT, KL_O2FREQ, KL_O2FINE, KL_O2WAVE, KL_SYNC,
@@ -104,6 +108,7 @@ int kaskade_user_load(unsigned n);   /* 0 geladen, 1 leer, <0 Fehler */
 int kaskade_factory_store(int layer);
 int kaskade_factory_reset(int layer);
 unsigned kaskade_overload(void);
+unsigned kaskade_voice_count(unsigned g);   /* Wert von KG_MVOICES -> Stimmen */
 /* Anzeige: Wert v von Parameter p (< 64 Ebene, >= 64 global) als Text, gibt die Einheit zurück */
 const char *kaskade_format(unsigned p, unsigned v, char out[12]);   /* Überlast: Stimmen reduzieren, neue Zahl */
 #endif
