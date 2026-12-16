@@ -61,13 +61,18 @@ static const char *const n_lfo[] = {"TRI", "SQUARE", "SAW", "RAMP", "S&H"};
 static const char *const n_pm[] = {"NONE", "FREQ", "SHAPE", "FRQ+SHP", "FILTER", "FRQ+FLT", "SHP+FLT", "ALL"};
 static const char *const n_mode[] = {"POLY", "MONO", "UNISON", "MULTI"};
 #if KASKADE_VOICES_N > 6
-static const char *const n_mv[] = {"4", "5", "6", "8", "10", "12"};
-static const uint8_t mv_val[] = {4, 5, 6, 8, 10, 12};
-#define MV_MAX 5
+/* "HQ": volle Moog-Sättigung in allen vier Filterstufen und feinere Filtersteuerung, dafür weniger Stimmen */
+static const char *const n_mv[] = {"4", "5", "6", "8", "10", "12", "4 HQ", "6 HQ", "8 HQ"};
+static const uint8_t mv_val[] = {4, 5, 6, 8, 10, 12, 4, 6, 8};
+#define MV_MAX 8
+#define MV_ALL 5
+#define MV_HQ0 6
 #else
 static const char *const n_mv[] = {"4", "5", "6"};
 static const uint8_t mv_val[] = {4, 5, 6};
 #define MV_MAX 2
+#define MV_ALL 2
+#define MV_HQ0 99
 #endif
 _Static_assert(sizeof mv_val == MV_MAX + 1 && KASKADE_VOICES_N <= 32, "Stimmen");
 unsigned kaskade_voice_count(unsigned g) { return mv_val[g > MV_MAX ? MV_MAX : g]; }
@@ -224,6 +229,7 @@ struct layer_dsp {
 struct global_dsp {
     int mode, mvoices, fx;
     float udet, dist, fxmix, fxinc, fxdepth, volume, bend, dmix, dfb, dmul, cslew;
+    int hq;
     float pl[KASKADE_VOICES], pr[KASKADE_VOICES];
 };
 static struct layer_dsp LD[KASKADE_LAYERS];
@@ -268,6 +274,7 @@ static KC void derive_global(void)
 {
     const uint8_t *g = patch.g;
     GD.mode = g[KG_MODE]; GD.mvoices = (int)kaskade_voice_count(g[KG_MVOICES]); GD.fx = g[KG_FX];
+    GD.hq = g[KG_MVOICES] >= MV_HQ0;
 #if KASKADE_HAS_MULTI && KASKADE_MULTI_LAYERS < 6
     if (GD.mode == KASKADE_MULTI && GD.mvoices > KASKADE_LAYERS) GD.mvoices = KASKADE_LAYERS;
 #endif
@@ -713,8 +720,8 @@ static KA void voice_control(struct voice *v, float k_frac)
 }
 
 static float tl[FM1_BLOCK_FRAMES], tr[FM1_BLOCK_FRAMES], tl2[FM1_BLOCK_FRAMES], tr2[FM1_BLOCK_FRAMES], k_gv2;
-/* hq = 1: Filterkoeffizienten alle 8 statt 16 Samples und weiche tanh-Sättigung im Ladder.
- * Bis 4 klingende Stimmen rechnet Kaskade so; darüber die sparsame Variante (FM-1-Rechenzeit). */
+/* hq = 1 (Stimmen „… HQ“, nur Kaskade Raw): Filterkoeffizienten alle 8 statt 16 Samples und
+ * Sättigung in allen vier Ladder-Stufen statt nur am Eingang und vor der zweiten. */
 static KA void render_voice_q(struct voice *v, float gv, const int hq, float *ol, float *orr)   /* einmal im RAM, beide Kerne rufen sie */
 {
     const struct layer_dsp *L = &LD[v->layer];
@@ -769,8 +776,14 @@ static KA void render_voice_q(struct voice *v, float gv, const int hq, float *ol
         u = P(u);
         float vv = (u - v->s0) * G, y1 = vv + v->s0; v->s0 = y1 + vv;
         vv = (P(y1) - v->s1) * G; float y2 = vv + v->s1; v->s1 = y2 + vv;
-        vv = (y2 - v->s2) * G; float y3 = vv + v->s2; v->s2 = y3 + vv;
-        vv = (y3 - v->s3) * G; float y4 = vv + v->s3; v->s3 = y4 + vv;
+        float y3, y4;
+        if (hq) {   /* HQ: wie im Minimoog sättigt jedes Transistorpaar, auch die hinteren Stufen */
+            vv = (P(y2) - v->s2) * G; y3 = vv + v->s2; v->s2 = y3 + vv;
+            vv = (P(y3) - v->s3) * G; y4 = vv + v->s3; v->s3 = y4 + vv;
+        } else {
+            vv = (y2 - v->s2) * G; y3 = vv + v->s2; v->s2 = y3 + vv;
+            vv = (y3 - v->s3) * G; y4 = vv + v->s3; v->s3 = y4 + vv;
+        }
         vv = (y4 - v->sx) * Gx; v->sx += vv + vv;
         float y = (slope == 4 ? y4 : slope == 3 ? y3 : slope == 2 ? y2 : y1) * post;
         v->fb = y;
@@ -785,7 +798,7 @@ int (*volatile kaskade_core2_wait)(void);
 KA void kaskade_job2(uint32_t m)
 {
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) tl2[j] = tr2[j] = 0.0f;
-    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (m & (1U << i)) render_voice_q(&V[i], k_gv2, 0, tl2, tr2);
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (m & (1U << i)) render_voice_q(&V[i], k_gv2, GD.hq, tl2, tr2);
 }
 KA void kaskade_render_add(int32_t *output)
 {
@@ -855,10 +868,10 @@ KA void kaskade_render_add(int32_t *output)
         k_gv2 = gv;
         if (m2 && !kaskade_core2(kaskade_job2, m2)) m2 = 0;
     }
-    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act && !(m2 & (1U << i))) render_voice_q(&V[i], gv, 0, tl, tr);
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act && !(m2 & (1U << i))) render_voice_q(&V[i], gv, GD.hq, tl, tr);
     if (m2) {
         if (kaskade_core2_wait()) {   /* Kern 2 ausgefallen: seine Stimmen hier nachholen (Zustand unberührt) */
-            for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (m2 & (1U << i)) render_voice_q(&V[i], gv, 0, tl, tr);
+            for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (m2 & (1U << i)) render_voice_q(&V[i], gv, GD.hq, tl, tr);
         } else for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) { tl[j] += tl2[j]; tr[j] += tr2[j]; }
     }
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act && V[i].ae > 0.002f) mask |= 1U << i;
@@ -881,6 +894,47 @@ KA void kaskade_render_add(int32_t *output)
         float s = fxs, ds = (s1 - fxs) * (1.0f / FM1_BLOCK_FRAMES);   /* pro Sample gleiten: keine Sprünge im Lesekopf */
         fxs = s1;
         float mix = GD.fxmix, dep = GD.fxdepth;
+#if KASKADE_VOICES_N > 6
+        if (GD.fx == 2) {
+            /* Ensemble wie Solina/ARP-Streicher und Juno: eine BBD-Eimerkette, drei Abgriffe, deren
+             * Verzögerung je um 120° versetzt schwankt (langsames Wogen 0,6 Hz plus schnelles
+             * Vibrato 6 Hz). Links und rechts hören die Abgriffe mit umgekehrter Gewichtung;
+             * der nasse Weg ist wie bei einer Eimerkette oben abgerundet (~8 kHz) und leicht gesättigt. */
+            static float ep_s, ep_f, ens_lp[2], ens_prev[6];
+            /* RATE = langsames Wogen (0,2…3 Hz), das Vibrato läuft zehnmal so schnell (4…9 Hz) */
+            float slow = GD.fxinc * (KSR / (float)FM1_BLOCK_FRAMES);
+            slow = slow < 0.2f ? 0.2f : slow > 3.0f ? 3.0f : slow;
+            float fast = slow * 10.0f; fast = fast < 4.0f ? 4.0f : fast > 9.0f ? 9.0f : fast;
+            ep_s += slow * (float)FM1_BLOCK_FRAMES / KSR; if (ep_s >= 1.0f) ep_s -= 1.0f;
+            ep_f += fast * (float)FM1_BLOCK_FRAMES / KSR; if (ep_f >= 1.0f) ep_f -= 1.0f;
+            float dnow[3], dstep[3];
+            for (unsigned k = 0; k < 3; ++k) {
+                float a = ep_s + (float)k * (1.0f / 3.0f), b = ep_f + (float)k * (1.0f / 3.0f);
+                a -= (float)(int)a; b -= (float)(int)b;
+                float sa = a < 0.5f ? 4.0f * a - 1.0f : 3.0f - 4.0f * a; sa = sa * (1.5f - 0.5f * sa * sa);
+                float sb = b < 0.5f ? 4.0f * b - 1.0f : 3.0f - 4.0f * b; sb = sb * (1.5f - 0.5f * sb * sb);
+                float d = 260.0f + dep * (150.0f * sa + 22.0f * sb);   /* ~6 ms ± 3,4 ms Wogen ± 0,5 ms Vibrato */
+                dnow[k] = ens_prev[k]; dstep[k] = (d - ens_prev[k]) * (1.0f / FM1_BLOCK_FRAMES); ens_prev[k] = d;
+            }
+            const float lpk = 0.62f;   /* ~8 kHz bei 44,1 kHz */
+            for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
+                unsigned w = fxw++ & (FXN - 1);
+                fxl[w] = (tl[j] + tr[j]) * 0.5f;
+                float t[3];
+                for (unsigned k = 0; k < 3; ++k) {
+                    dnow[k] += dstep[k];
+                    float pp = (float)w - dnow[k]; if (pp < 0) pp += FXN;
+                    unsigned i0 = (unsigned)pp; float f = pp - (float)i0;
+                    float a0 = fxl[i0 & (FXN - 1)];
+                    t[k] = a0 + (fxl[(i0 + 1) & (FXN - 1)] - a0) * f;
+                }
+                float wl = 0.55f * t[0] + 0.30f * t[1] + 0.15f * t[2], wr = 0.15f * t[0] + 0.30f * t[1] + 0.55f * t[2];
+                ens_lp[0] += (Tc(wl) - ens_lp[0]) * lpk; ens_lp[1] += (Tc(wr) - ens_lp[1]) * lpk;
+                tl[j] = tl[j] * (1.0f - mix * 0.5f) + ens_lp[0] * (mix * 0.75f);
+                tr[j] = tr[j] * (1.0f - mix * 0.5f) + ens_lp[1] * (mix * 0.75f);
+            }
+        } else
+#endif
         {
             /* 1 Chorus, 2 Ensemble (langsamer, tiefer), 3 Flanger */
             /* Tiefe halbiert: vorher bis zu ±17 Cent (Chorus) bzw. ±29 Cent (Ensemble) Tonhöhenschwankung */
@@ -1094,7 +1148,7 @@ KC void kaskade_preset_load(unsigned i, int layer)
 #endif
 #if KASKADE_VOICES_N > 6
     /* Werk-Presets kennen nur 4/5/6 Stimmen; "6" (das Maximum dort) heißt hier: alle Stimmen */
-    if (c.g[KG_MVOICES] == 2 && c.g[KG_MODE] != KASKADE_MULTI) c.g[KG_MVOICES] = MV_MAX;
+    if (c.g[KG_MVOICES] == 2 && c.g[KG_MODE] != KASKADE_MULTI) c.g[KG_MVOICES] = MV_ALL;
 #endif
     for (unsigned l = 0; l < KASKADE_LAYERS; ++l) { memcpy(c.l[l], pr.l, KL_COUNT); c.layer_preset[l] = (uint8_t)i; }
     memcpy(c.name, pr.name, 12);
