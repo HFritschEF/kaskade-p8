@@ -739,8 +739,13 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
             rec_st = 0;
         }
     }
-    /* OCT - und OCT + zusammen 2 s halten: zweiter Prozessorkern an/aus (Beta, nach jedem Einschalten aus) */
-    {
+    /* OCT - und OCT + zusammen 2 s halten: zweiter Prozessorkern an/aus.
+     * Abgeschaltet: unter FM1 Open fror das Gerät ein bzw. meldete sofort Überlast (Test 16.12.2026).
+     * Mit -DKASKADE_DUALCORE=1 wieder einbauen. */
+#ifndef KASKADE_DUALCORE
+#define KASKADE_DUALCORE 0
+#endif
+    if (KASKADE_DUALCORE) {
         static uint32_t c2_ms; static unsigned c2_done;
         const uint32_t both = BUTTON(OCT_DOWN) | BUTTON(OCT_UP);
         if ((controls->buttons & both) == both) {
