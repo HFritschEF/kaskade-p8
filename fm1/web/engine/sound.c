@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
 /* Modified 2026-10-17: retain undo history when voice allocation fails. */
+#ifdef KASKADE_ENGINE_LITE
+#include "kaskade.h"
+#endif
 #include "engine.h"
 #include "synth_dx7.h"
 #include "bass303.h"
@@ -1151,6 +1154,16 @@ static FM1_DSP_CODE void render(int32_t *out, unsigned frames)
         return;
     }
     groove_sequence_render();
+#ifdef KASKADE_ENGINE_LITE
+    /* Kaskade Raw: im Synth-Modus klingt nur Kaskade (fm1_output_mix). Die Groovebox-Spuren
+     * würden hier stumm weiterrechnen (eine stumme DX7-Spur spielt jede Kaskade-Note mit) und
+     * kosteten bis zu 1 ms je Block. Sequencer, Arpeggiator und Takt laufen oben weiter. */
+    if (kaskade_track() < GROOVE_TRACKS) {
+        memset(out, 0, frames * 2U * sizeof *out);
+        for (unsigned t = 0; t < GROOVE_TRACKS; ++t) publish(t, 0);
+        return;
+    }
+#endif
     unsigned stereo = stereo_enabled || fm1_fx_active();
     for (unsigned t = 0; t < GROOVE_TRACKS; ++t)
         stereo |= lfo_stereo(t) || tracks[t].pan != 64 || tracks[t].sends[0] || tracks[t].sends[1];
@@ -1207,6 +1220,9 @@ int fm1_engine_render(int32_t *output, unsigned frames)
     render_capacity = 0;
     for (unsigned track = 0; track < GROOVE_TRACKS; ++track)
         render_capacity += voice_capacity[tracks[track].type];
+#ifdef KASKADE_ENGINE_LITE
+    if (kaskade_track() < GROOVE_TRACKS) return 0;   /* Master-Effekte der Groovebox: nichts zu bearbeiten */
+#endif
     fm1_master_process128(output);
     return 0;
 }

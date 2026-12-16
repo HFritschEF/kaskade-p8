@@ -13,7 +13,7 @@ base=['-target','pi32v2','-ffunction-sections','-fdata-sections','-fno-builtin',
 fpu=['-mcpu=r3','-mfprev1','-ffp-contract=off','-cl-single-precision-constant']
 F='../fm1'
 appinc=[f'-I{F}/web/engine',f'-I{F}/web/synth',f'-I{F}/third_party/synth',f'-I{F}/sdk/include',f'-I{F}/app/synth',f'-I{F}/app','-isystem',f'{F}/sdk/include/libc']
-appdef=['-DFM1_HOST_TEST','-DFM1_OPEN_WEB','-DKASKADE_VOICES_N=12','-fwrapv']
+appdef=['-DFM1_HOST_TEST','-DFM1_OPEN_WEB','-DKASKADE_VOICES_N=12','-DKASKADE_ENGINE_LITE','-fwrapv']
 srcs=sorted(str(p) for d in ('app','web','third_party/synth') for p in Path(F,d).rglob('*.c') if 'board' not in p.parts and p.name!='Simulator.c')
 units=[('firmware/crt0.S','crt0',['-Os']),('firmware/hal/fm1_vec.S','vec',['-Os']),('firmware/hal/fm1_isr.S','isr',['-Os']),
        ('firmware/hal/fm1_cpu1.S','cpu1',['-Os']),
