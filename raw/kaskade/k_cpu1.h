@@ -113,11 +113,12 @@ static int kc1_submit(void (*fn)(uint32_t),uint32_t arg) {
     k_rel(&kc1.request,kc1.sent);
     return 1;
 }
+static uint32_t kc1_budget_ticks=60000u;   /* 2,5 ms für die Stimmen; der Test wartet länger */
 static int kc1_wait(void) {
     uint32_t begin=fm1_ticks();
     for(uint32_t spins=0;;spins++) {
         if(k_acq(&kc1.done)==kc1.sent)break;
-        if(fm1_ticks()-begin>=48000u||spins>=400000u) {   /* 2 ms: dann rechnet Kern 0 nach */
+        if(fm1_ticks()-begin>=kc1_budget_ticks||spins>=4000000u) {   /* zu spät: Kern 0 rechnet nach */
             kc1.wait_ticks=fm1_ticks()-begin;kc1_fail(K_C1_TIMEOUT);return -1;
         }
     }

@@ -95,6 +95,26 @@ static void k_core2_apply(void) {
     else { kaskade_core2 = 0; kaskade_core2_wait = 0; }
 }
 
+/* ---- Geschwindigkeitstest beim Start: dieselbe Rechnung auf Kern 0 und Kern 2 ---- */
+static volatile float bench_fo; static volatile uint32_t bench_io;
+static void bench_f(uint32_t n) { float a = 1.0001f, b = 0.0f, c = 0.25f; for (uint32_t i = 0; i < n; i++) { b = b * a + c; c = c * 0.9999f + 0.0001f; } bench_fo = b; }
+static void bench_i(uint32_t n) { uint32_t x = 12345u; for (uint32_t i = 0; i < n; i++) x = x * 1664525u + 1013904223u; bench_io = x; }
+static uint32_t bench_k0f, bench_k0i, bench_k1f, bench_k1i;   /* µs, 0xFFFF = nicht fertig geworden */
+static uint32_t bench_run1(void (*fn)(uint32_t), uint32_t n) {
+    if (kc1.status != K_C1_READY) return 0xffffu;
+    uint32_t saved = kc1_budget_ticks; kc1_budget_ticks = 24000u * 60u;    /* bis 60 ms */
+    uint32_t t = fm1_ticks();
+    int ok = kc1_submit(fn, n) && kc1_wait() == 0;
+    t = fm1_ticks() - t; kc1_budget_ticks = saved;
+    return ok ? t / 24u : 0xffffu;
+}
+static void bench(void) {
+    uint32_t t = fm1_ticks(); bench_f(20000); bench_k0f = (fm1_ticks() - t) / 24u;
+    t = fm1_ticks(); bench_i(20000); bench_k0i = (fm1_ticks() - t) / 24u;
+    bench_k1i = bench_run1(bench_i, 20000);     /* erst Ganzzahl: geht das überhaupt? */
+    bench_k1f = bench_run1(bench_f, 20000);     /* dann Gleitkomma */
+}
+
 /* ---- Flash für kaskade.c: in Phase A noch kein Speichern ---- */
 uint32_t fm1_flash_size(void) { return 0; }
 int fm1_flash_read(uint32_t o, void *d, size_t n) { (void)o; (void)d; (void)n; return FM1_FLASH_UNAVAILABLE; }
@@ -251,12 +271,13 @@ static void draw_all(int force) {
         b[0] = 0; cat(b, kc1.status == K_C1_READY ? (k_use_core2 ? "2 KERNE AN" : "2 KERNE AUS (PLAY)") : kc1.status == K_C1_OFF ? "KERN 2 AUS" : "KERN 2 FEHLER ");
         if (kc1.status > K_C1_READY) cat_u(b, kc1.status);
         line(9, b, kc1.status > K_C1_READY ? 0xf800 : 0x07e0, 0);
-        line(14, audio_on ? (message ? message : "") : "SICHERER START", 0xffe0, 0);
+        line(15, audio_on ? (message ? message : "") : "SICHERER START", 0xffe0, 0);
     }
     /* Messwerte: Audio-Interrupt-Zeit (Budget 2902 US je 128 Samples) */
-    b[0] = 0; cat(b, "LAST "); cat_u(b, render_us); cat(b, " / MAX "); cat_u(b, peak_us); cat(b, " US"); line(10, b, 0xffff, 0);
-    b[0] = 0; cat(b, "KERN2 "); cat_u(b, kc1.job_ticks / 24u); cat(b, " / MAX "); cat_u(b, kc1.peak_ticks / 24u); cat(b, " US"); line(11, b, 0xffff, 0);
-    b[0] = 0; cat(b, "STIMMEN "); cat_u(b, (uint32_t)__builtin_popcount(kaskade_active_mask())); cat(b, "  AUSF "); cat_u(b, deadline_misses); line(12, b, 0xffff, 0);
+    b[0] = 0; cat(b, "ZEIT "); cat_u(b, render_us); cat(b, " MAX "); cat_u(b, peak_us); line(10, b, 0xffff, 0);
+    b[0] = 0; cat(b, "K2 "); cat_u(b, kc1.job_ticks / 24u); cat(b, " MAX "); cat_u(b, kc1.peak_ticks / 24u); cat(b, " N "); cat_u(b, kc1.jobs % 10000u); line(11, b, 0xffff, 0);
+    b[0] = 0; cat(b, "STIMMEN "); cat_u(b, (uint32_t)__builtin_popcount(kaskade_active_mask())); cat(b, " AUSF "); cat_u(b, deadline_misses); line(12, b, 0xffff, 0);
+    b[0] = 0; cat(b, "T0 "); cat_u(b, bench_k0i); cat(b, "/"); cat_u(b, bench_k0f); cat(b, " T2 "); cat_u(b, bench_k1i); cat(b, "/"); cat_u(b, bench_k1f); line(13, b, 0x07ff, 0);
 }
 static void ota_idle(void) {
     fm1_wdt_feed();
@@ -326,7 +347,7 @@ void fm1_cstart(void) {
     for (unsigned i = 0; i < 60 && !safe; i++) { for (unsigned t = 0; t < 11u; t++) { fm1_input_tick(); fm1_delay_us(150); } safe = (fm1_in.buttons & 1u) != 0; }
     if (!safe) {
         kaskade_init(); kaskade_track_set(0); kaskade_preset_load(0, -1);
-        kc1_boot(); k_core2_apply();
+        kc1_boot(); bench(); k_core2_apply();
         audio_on = 1;
     }
     usb_start(); uart_midi_init();
@@ -348,7 +369,13 @@ void fm1_cstart(void) {
         (void)released;
         if (pressed & (1u << FM1_BTN_OCT_DOWN) && octave > 0) octave--;
         if (pressed & (1u << FM1_BTN_OCT_UP) && octave < 3) octave++;
-        if (pressed & (1u << 12) && audio_on) { k_use_core2 ^= 1u; k_core2_apply(); peak_us = 0; kc1.peak_ticks = 0; }   /* PLAY: Kern 2 an/aus */
+        if (pressed & (1u << 12) && audio_on) {                                                                          /* PLAY: Kern 2 an/aus, nach Fehler neu starten */
+            if (kc1.status != K_C1_READY) { kaskade_core2 = 0; kaskade_core2_wait = 0; audio_pause(); kc1_boot(); k_use_core2 = 1;
+                fm1_irq_off(); for (unsigned i = 0; i < FRAMES*4; i++) dma[i] = 0;
+                fm1_guard_unlock_top(); fm1_audio_init(dma, FRAMES*2, isr_alnk0, 3); fm1_guard_lock_top(); connection_midi_resume(); fm1_irq_on(); }
+            else k_use_core2 ^= 1u;
+            k_core2_apply(); peak_us = 0; kc1.peak_ticks = 0; deadline_misses = 0; shown_hash = 0;
+        }
         if (pressed & (1u << 8)) { peak_us = 0; kc1.peak_ticks = 0; deadline_misses = 0; }                              /* HOME: Messwerte zurücksetzen */
         if (audio_on) {
             for (unsigned i = 0; i < 7; i++) { int st = fm1_enc_take(encoders[i]); if (st) enc_turn(i, st); }
