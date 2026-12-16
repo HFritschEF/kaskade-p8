@@ -254,7 +254,7 @@ static void draw_all(int force) {
     }
     if (force || h != shown_hash) {
         shown_hash = h;
-        line(0, "KASKADE RAW A7", 0x07ff, 0);
+        line(0, "KASKADE RAW A8", 0x07ff, 0);
         b[0] = 0; cat_u(b, preset + 1); cat(b, " "); cat(b, kaskade_preset_name(preset)); line(2, b, 0xffff, 0);
         b[0] = 0; cat(b, kaskade_category_name(kaskade_preset_category(preset))); cat(b, "  OCT "); cat_u(b, octave); line(3, b, 0x738e, 0);
         b[0] = 0;

@@ -86,7 +86,7 @@ void __attribute__((section(".c1_text"),noreturn,used)) mc_c1_main(void) {
             if(job==next&&kc1.check==K_C1_CHECK(kc1.fn,kc1.arg,job)) { kc1.stage=2;K_SYNC();kc1_job_fn(job);kc1.stage=3;k_rel(&kc1.done,job); }
             else if(kc1.bad_job!=job) { kc1.bad_job=job;K_SYNC();kc1.bad=kc1.bad+1u;K_SYNC(); }
         }
-        else for(unsigned k=0;k<16u;k++)__asm__ volatile("nop");   /* den Bus nicht dauernd belegen */
+        /* A8: keine Warteschleife mehr: Kern 2 blieb genau dort stehen (MC-1 hat auch keine) */
     }
 }
 static void kc1_work(uint32_t job) {
