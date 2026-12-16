@@ -120,3 +120,19 @@ uint32_t k_cas4(volatile uint32_t *q, uint32_t expected, uint32_t desired)
     __asm__ volatile("icfg = %0" ::"r"(f) : "memory");
     return v;
 }
+uint32_t k_tas4(volatile uint32_t *q, uint32_t v) __asm__("__sync_lock_test_and_set_4");
+uint32_t k_tas4(volatile uint32_t *q, uint32_t v)
+{
+    uint32_t f; __asm__ volatile("%0 = icfg" : "=r"(f)); __asm__ volatile("cli" ::: "memory");
+    uint32_t o = *q; *q = v;
+    __asm__ volatile("icfg = %0" ::"r"(f) : "memory");
+    return o;
+}
+uint32_t k_fadd4(volatile uint32_t *q, uint32_t v) __asm__("__sync_fetch_and_add_4");
+uint32_t k_fadd4(volatile uint32_t *q, uint32_t v)
+{
+    uint32_t f; __asm__ volatile("%0 = icfg" : "=r"(f)); __asm__ volatile("cli" ::: "memory");
+    uint32_t o = *q; *q = o + v;
+    __asm__ volatile("icfg = %0" ::"r"(f) : "memory");
+    return o;
+}
