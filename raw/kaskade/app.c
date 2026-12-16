@@ -277,6 +277,8 @@ static void draw_all(int force) {
     b[0] = 0; cat(b, "ZEIT "); cat_u(b, render_us); cat(b, " MAX "); cat_u(b, peak_us); line(10, b, 0xffff, 0);
     b[0] = 0; cat(b, "K2 "); cat_u(b, kc1.job_ticks / 24u); cat(b, " MAX "); cat_u(b, kc1.peak_ticks / 24u); cat(b, " N "); cat_u(b, kc1.jobs % 10000u); line(11, b, 0xffff, 0);
     b[0] = 0; cat(b, "STIMMEN "); cat_u(b, (uint32_t)__builtin_popcount(kaskade_active_mask())); cat(b, " AUSF "); cat_u(b, deadline_misses); line(12, b, 0xffff, 0);
+    b[0] = 0; cat(b, "V "); cat_u(b, sup_before >> 4); cat(b, "/"); cat_u(b, sup_before & 15u); cat(b, ">"); cat_u(b, sup_after >> 4); cat(b, "/"); cat_u(b, sup_after & 15u);
+    cat(b, " BAD "); cat_u(b, kc1.bad); line(14, b, 0x738e, 0);
     b[0] = 0; cat(b, "T0 "); cat_u(b, bench_k0i); cat(b, "/"); cat_u(b, bench_k0f); cat(b, " T2 "); cat_u(b, bench_k1i); cat(b, "/"); cat_u(b, bench_k1f); line(13, b, 0x07ff, 0);
 }
 static void ota_idle(void) {
@@ -324,6 +326,13 @@ static void enc_turn(unsigned e, int d) {
     else kaskade_layer_edit(-1, p, d);
 }
 
+static uint8_t sup_before, sup_after;
+static void k_supply_raise(void) {
+    uint32_t v = fm1_p33_read(0x06u) & 7u;
+    while (v < 7u) { v++; fm1_p33_write(0x06u, (uint8_t)((fm1_p33_read(0x06u) & ~7u) | v)); fm1_delay_us(100); }
+    v = fm1_p33_read(0x09u) & 15u;
+    while (v < 15u) { v++; fm1_p33_write(0x09u, (uint8_t)((fm1_p33_read(0x09u) & ~15u) | v)); fm1_delay_us(100); }
+}
 extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
 extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
 extern uint32_t _c1_start[], _c1_end[], _c1_load[];
@@ -338,6 +347,12 @@ void fm1_cstart(void) {
     fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK|FM1_GUARD_WRITE|FM1_GUARD_BUS|FM1_GUARD_PC);
     lcd_init(); fm1_input_init(); fm1_adc_init();
+    /* Versorgung wie die Originalfirmware V15 beim Start (VDC14 1,60 V, SYSVDD 1,38 V, gleicher Takt;
+     * X0X fm1_sys.h, Jangada): mit den niedrigeren Werten des Bootloaders lesen manche FM-1 unter Last
+     * auf beiden Kernen Flash und RAM falsch. Nur nach oben, eine Stufe je 100 us. */
+    sup_before = (uint8_t)((fm1_p33_read(0x06u) & 7u) << 4 | (fm1_p33_read(0x09u) & 15u));
+    k_supply_raise();
+    sup_after = (uint8_t)((fm1_p33_read(0x06u) & 7u) << 4 | (fm1_p33_read(0x09u) & 15u));
     kc1_halt();
     { uint32_t id = FL_FAR(fl_jedec_ram)(); flash_ok = (uint8_t)(kc1_held && (id == 0x856014u || id == 0xB36014u)); }
     /* Sicherer Start: OCT- beim Einschalten gedrückt = nur USB/Update, kein Klang, kein zweiter Kern.

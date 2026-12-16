@@ -15,10 +15,19 @@ typedef volatile uint32_t KAtomic;
 static inline __attribute__((always_inline)) uint32_t k_acq(const KAtomic *p) { uint32_t v=*p;K_SYNC();return v; }
 static inline __attribute__((always_inline)) void k_rel(KAtomic *p,uint32_t v) { K_SYNC();*p=v;K_SYNC(); }
 enum { K_C1_OFF, K_C1_READY, K_C1_BOOT_FAILED, K_C1_TIMEOUT, K_C1_PROTOCOL };
+/* Jeder Kern schreibt nur auf seine eigenen Cache-Zeilen (Aufteilung wie X0X/Jangada);
+ * Kern 2 nimmt einen Auftrag nur an, wenn das Prüfwort zu fn, arg und Nummer passt
+ * (manche FM-1 lesen auf Kern 2 ab und zu falsche Werte, siehe X0X fm1-x0x#10). */
+#define K_C1_CHECK(fn,arg,job) ((uint32_t)(uintptr_t)(fn) ^ ((arg) * 0x9e3779b1u) ^ ((job) * 0x85ebca6bu) ^ 0x4b415346u)
 static struct {
-    KAtomic request,done,alive;
+    KAtomic request;                         /* Kern 0 */
     void (*volatile fn)(uint32_t);
-    volatile uint32_t arg,status,failures,jobs,job_ticks,peak_ticks,wait_ticks,peak_wait;
+    volatile uint32_t arg, check;
+    uint32_t pad0[12];
+    KAtomic done, alive;                     /* Kern 2 */
+    volatile uint32_t bad, bad_job, job_ticks, peak_ticks;
+    uint32_t pad1[10];
+    volatile uint32_t status, failures, jobs, wait_ticks, peak_wait;   /* nur Kern 0 */
     uint32_t sent;
 } kc1 __attribute__((aligned(64)));
 static unsigned kc1_held;
@@ -63,8 +72,12 @@ void __attribute__((section(".c1_text"),noreturn,used)) mc_c1_main(void) {
     *(volatile uint32_t *)0x1eef2d0u=(*(volatile uint32_t *)0x1eef2d0u&~((1u<<2)|(0x1fu<<16)))|(1u<<3);
     k_rel(&kc1.alive,kc1_test_fn());
     for(;;) {
-        uint32_t job=k_acq(&kc1.request);
-        if(job!=k_acq(&kc1.done)) { kc1_job_fn(job);k_rel(&kc1.done,job); }
+        uint32_t job=k_acq(&kc1.request),done=k_acq(&kc1.done);
+        if(job!=done) {
+            uint32_t next=done+1u;if(!next)next=1u;
+            if(job==next&&kc1.check==K_C1_CHECK(kc1.fn,kc1.arg,job)) { kc1_job_fn(job);k_rel(&kc1.done,job); }
+            else if(kc1.bad_job!=job) { kc1.bad_job=job;K_SYNC();kc1.bad=kc1.bad+1u;K_SYNC(); }
+        }
         else for(unsigned k=0;k<16u;k++)__asm__ volatile("nop");   /* den Bus nicht dauernd belegen */
     }
 }
@@ -86,7 +99,7 @@ static void kc1_boot(void) {
     for(unsigned i=0;i<4096u/4u;i++)_mc_c1_ustack[i]=K_C1_MARK;
     for(unsigned i=0;i<512u/4u;i++)_mc_c1_sstack[i]=K_C1_MARK;
     for(unsigned i=0;i<8;i++)_mc_c1_guard0[i]=_mc_c1_guard1[i]=_mc_c1_guard2[i]=K_C1_MARK;
-    kc1.request=kc1.done=kc1.sent=0;
+    kc1.request=kc1.done=kc1.sent=0;kc1.bad=0;kc1.bad_job=0;
     for(unsigned i=0;i<32;i++)*(volatile uint32_t *)(0x1eef300u+4u*i)=0;
     *(volatile uint32_t *)0x01c7fff8u=(uint32_t)(uintptr_t)mc_c1_entry;
     fm1__dbg_unlock();
@@ -108,8 +121,9 @@ static void kc1_boot(void) {
 static int kc1_submit(void (*fn)(uint32_t),uint32_t arg) {
     if(kc1.status!=K_C1_READY)return 0;
     if(k_acq(&kc1.done)!=kc1.sent||k_acq(&kc1.request)!=kc1.sent) { kc1_fail(K_C1_PROTOCOL);return 0; }
-    kc1.fn=fn;kc1.arg=arg;
-    if(!++kc1.sent)++kc1.sent;
+    uint32_t job=kc1.sent+1u;if(!job)job=1u;
+    kc1.fn=fn;kc1.arg=arg;kc1.check=K_C1_CHECK(fn,arg,job);K_SYNC();
+    kc1.sent=job;
     k_rel(&kc1.request,kc1.sent);
     return 1;
 }
@@ -118,6 +132,7 @@ static int kc1_wait(void) {
     uint32_t begin=fm1_ticks();
     for(uint32_t spins=0;;spins++) {
         if(k_acq(&kc1.done)==kc1.sent)break;
+        if(kc1.bad) { kc1.wait_ticks=fm1_ticks()-begin;kc1_fail(K_C1_PROTOCOL);return -1; }
         if(fm1_ticks()-begin>=kc1_budget_ticks||spins>=4000000u) {   /* zu spät: Kern 0 rechnet nach */
             kc1.wait_ticks=fm1_ticks()-begin;kc1_fail(K_C1_TIMEOUT);return -1;
         }
