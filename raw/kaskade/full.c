@@ -35,6 +35,7 @@ void fm1_web_control(void);
 void fm1_web_midi(const uint8_t *message, size_t bytes);
 
 #define FRAMES 128u
+#define HALF_FRAMES 128u
 #define K_RATE 44100u
 #define RING_PUBLISH() __asm__ volatile("csync" ::: "memory")
 
