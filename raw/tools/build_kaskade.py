@@ -50,6 +50,7 @@ try:
     assert used<=98304 and pool<=0x54000-8192, 'RAM headroom violation'
     assert sym('_rt_end')-sym('_rt_start')<=0x6000, 'RAM code overflow'
     idle=run('common/bin/objdump','-d','-j','.c1_text','build/kaskade.elf')
+    (out/'c1.dis').write_text(idle)
     calls=[l for l in idle.splitlines() if re.search(r'\bcall\b',l)]
     assert calls and all(re.search(r'\bcall r\d+\b',l) for l in calls), 'CPU1 RAM loop: only indirect XIP calls'
     assert sym('_c1_start')>=sym('_rt_end') and sym('_c1_end')<=0x01c06000
