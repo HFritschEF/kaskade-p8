@@ -23,8 +23,10 @@ units=[('firmware/crt0.S','crt0',['-Os']),('firmware/hal/fm1_vec.S','vec',['-Os'
        ('kaskade/full.c','full',['-Os',*fpu,'-DMC_DUAL_CORE=1','-DFM1_HOST_TEST','-DKASKADE_VOICES_N=12','-Ikaskade','-Ifirmware/hal','-Ifirmware',f'-I{F}/sdk/include',f'-I{F}/app',f'-I{F}/app/synth','-isystem',f'{F}/sdk/include/libc'])]
 for s in srcs:
     n='app_'+Path(s).stem
-    extra=['-Ddouble=float'] if Path(s).stem in ('emu2149','sampledrum') else []   # der FM-1 rechnet nur float
-    units.append((s,n,['-O2',*fpu,*appdef,*appinc,*extra]))
+    if Path(s).stem=='emu2149':   # der FM-1 rechnet nur float: die eine double-Rechnung dort auf float umstellen
+        g=out/'gen'; g.mkdir(exist_ok=True); t=g/'emu2149.c'
+        t.write_text(Path(s).read_text().replace('(double)','(float)')); s=str(t)
+    units.append((s,n,['-O2',*fpu,*appdef,*appinc,'-I'+F+'/third_party/synth']))
 def comp(u):
     source,name,flags=u
     try: return run('pi32v2/bin/clang',*base,*flags,'-c',source,'-o',f'build/o/{name}.o')
