@@ -18,6 +18,7 @@ try:
     units=[('firmware/crt0.S','crt0',['-Os']),('firmware/hal/fm1_vec.S','vec',['-Os']),('firmware/hal/fm1_isr.S','isr',['-Os']),
            ('firmware/hal/fm1_cpu1.S','cpu1',['-Os']),
            ('kaskade/app.c','app',['-Os',*fpu,*inc,*kdefs]),
+           ('kaskade/k_cpu1.c','k_cpu1',['-Os','-Ikaskade','-Ifirmware/hal']),
            ('firmware/update/ota_flash.c','ota_flash',['-Os','-Ifirmware/hal','-Isrc']),
            ('../fm1/app/kaskade.c','kaskade',['-O2',*fpu,*inc,*kdefs,'-Wno-error'])]
     objects=[]

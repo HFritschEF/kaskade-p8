@@ -112,7 +112,7 @@ static uint32_t bench_run1(void (*fn)(uint32_t), uint32_t n) {
 static void bench(void) {
     uint32_t t = fm1_ticks(); bench_f(20000); bench_k0f = (fm1_ticks() - t) / 24u;
     t = fm1_ticks(); bench_i(20000); bench_k0i = (fm1_ticks() - t) / 24u;
-    bench_k1i = bench_run1(bench_i, 20000);     /* erst Ganzzahl: geht das überhaupt? */
+    bench_k1i = bench_run1(kc1_bench_int, 20000); /* erst Ganzzahl, ohne r3-Befehle übersetzt */
     bench_k1f = bench_run1(bench_f, 20000);     /* dann Gleitkomma */
 }
 
@@ -254,7 +254,7 @@ static void draw_all(int force) {
     }
     if (force || h != shown_hash) {
         shown_hash = h;
-        line(0, "KASKADE RAW A8", 0x07ff, 0);
+        line(0, "KASKADE RAW A9", 0x07ff, 0);
         b[0] = 0; cat_u(b, preset + 1); cat(b, " "); cat(b, kaskade_preset_name(preset)); line(2, b, 0xffff, 0);
         b[0] = 0; cat(b, kaskade_category_name(kaskade_preset_category(preset))); cat(b, "  OCT "); cat_u(b, octave); line(3, b, 0x738e, 0);
         b[0] = 0;

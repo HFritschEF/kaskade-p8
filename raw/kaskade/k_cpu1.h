@@ -19,7 +19,7 @@ enum { K_C1_OFF, K_C1_READY, K_C1_BOOT_FAILED, K_C1_TIMEOUT, K_C1_PROTOCOL };
  * Kern 2 nimmt einen Auftrag nur an, wenn das Prüfwort zu fn, arg und Nummer passt
  * (manche FM-1 lesen auf Kern 2 ab und zu falsche Werte, siehe X0X fm1-x0x#10). */
 #define K_C1_CHECK(fn,arg,job) ((uint32_t)(uintptr_t)(fn) ^ ((arg) * 0x9e3779b1u) ^ ((job) * 0x85ebca6bu) ^ 0x4b415346u)
-static struct {
+typedef struct {
     KAtomic request;                         /* Kern 0 */
     void (*volatile fn)(uint32_t);
     volatile uint32_t arg, check;
@@ -29,12 +29,26 @@ static struct {
     uint32_t pad1[7];
     volatile uint32_t status, failures, jobs, wait_ticks, peak_wait;   /* nur Kern 0 */
     uint32_t sent;
-} kc1 __attribute__((section(".pool"),aligned(64)));   /* wie MC-1: Postfach im Pool-RAM */
-static unsigned kc1_held;
+} kc1_t;
+#ifndef KC1_IMPL
+/* Nur Deklarationen: der Code für Kern 2 liegt in k_cpu1.c und wird wie MC-1 OHNE -mcpu=r3/-mfprev1 übersetzt */
+extern kc1_t kc1;
+extern unsigned kc1_held;
+extern uint32_t kc1_budget_ticks;
+void kc1_halt(void);
+void kc1_boot(void);
+int kc1_submit(void (*fn)(uint32_t),uint32_t arg);
+int kc1_wait(void);
+void kc1_idle(void);
+int kc1_flash_safe(void);
+void kc1_bench_int(uint32_t n);
+#else
+kc1_t kc1 __attribute__((section(".pool"),aligned(64)));   /* wie MC-1: Postfach im Pool-RAM */
+unsigned kc1_held;
 extern void mc_c1_entry(void);
 extern uint32_t _mc_c1_ustack[],_mc_c1_sstack[];
 extern uint32_t _mc_c1_guard0[],_mc_c1_guard1[],_mc_c1_guard2[];
-static void kc1_halt(void) {
+void kc1_halt(void) {
     uint32_t saved=fm1_icfg();fm1_irq_off();
     uint32_t locked=!(FM1_DBG_WR_EN&1u),bus=0x003f0030u;
     __asm__("" : "+r"(bus));
@@ -101,7 +115,7 @@ static int kc1_guards(void) {
         if(_mc_c1_guard0[i]!=K_C1_MARK||_mc_c1_guard1[i]!=K_C1_MARK||_mc_c1_guard2[i]!=K_C1_MARK)return 0;
     return 1;
 }
-static void kc1_boot(void) {
+void kc1_boot(void) {
     kc1_halt();
     if(!kc1_held) { kc1.status=K_C1_BOOT_FAILED;return; }
     for(unsigned i=0;i<4096u/4u;i++)_mc_c1_ustack[i]=K_C1_MARK;
@@ -126,7 +140,7 @@ static void kc1_boot(void) {
     fm1__dbg_unlock();FM1_PC_LIMIT0_L=low;FM1_PC_LIMIT0_H=high;fm1__dbg_lock();
 }
 /* Audio-Interrupt: Auftrag abgeben (1 = angenommen) und auf ihn warten (0 = fertig) */
-static int kc1_submit(void (*fn)(uint32_t),uint32_t arg) {
+int kc1_submit(void (*fn)(uint32_t),uint32_t arg) {
     if(kc1.status!=K_C1_READY)return 0;
     if(k_acq(&kc1.done)!=kc1.sent||k_acq(&kc1.request)!=kc1.sent) { kc1_fail(K_C1_PROTOCOL);return 0; }
     uint32_t job=kc1.sent+1u;if(!job)job=1u;
@@ -135,8 +149,8 @@ static int kc1_submit(void (*fn)(uint32_t),uint32_t arg) {
     k_rel(&kc1.request,kc1.sent);
     return 1;
 }
-static uint32_t kc1_budget_ticks=60000u;   /* 2,5 ms für die Stimmen; der Test wartet länger */
-static int kc1_wait(void) {
+uint32_t kc1_budget_ticks=60000u;   /* 2,5 ms für die Stimmen; der Test wartet länger */
+int kc1_wait(void) {
     uint32_t begin=fm1_ticks();
     for(uint32_t spins=0;;spins++) {
         if(k_acq(&kc1.done)==kc1.sent)break;
@@ -149,10 +163,13 @@ static int kc1_wait(void) {
     kc1.jobs++;
     return 0;
 }
-static void kc1_idle(void) {
+void kc1_idle(void) {
     if(kc1.status==K_C1_READY&&(k_acq(&kc1.request)!=k_acq(&kc1.done)||!kc1_guards()))kc1_fail(K_C1_PROTOCOL);
 }
-static int kc1_flash_safe(void) {
+int kc1_flash_safe(void) {
     kc1_idle();
     return kc1.status==K_C1_OFF||kc1_held||(kc1.status==K_C1_READY&&k_acq(&kc1.request)==k_acq(&kc1.done));
 }
+volatile uint32_t kc1_bench_out;
+void kc1_bench_int(uint32_t n) { uint32_t x = 12345u; for (uint32_t i = 0; i < n; i++) x = x * 1664525u + 1013904223u; kc1_bench_out = x; }
+#endif
