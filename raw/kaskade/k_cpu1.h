@@ -92,9 +92,14 @@ void __attribute__((section(".c1_text"),noreturn,used)) mc_c1_main(void) {
     k_rel(&kc1.alive,kc1_test_fn());
     kc1.stage=1;
     for(uint32_t loops=0;;loops++) {
-        if(!(loops&1023u)) { kc1.beat=loops;K_SYNC(); }   /* Lebenszeichen */
-        uint32_t job=k_acq(&kc1.request),done=k_acq(&kc1.done);
+        kc1.beat=loops;K_SYNC();                           /* A10: jeder Durchlauf */
+        if(loops<4u) { kc1.stage=10u+loops*4u;K_SYNC(); }
+        uint32_t job=k_acq(&kc1.request);
+        if(loops<4u) { kc1.stage=11u+loops*4u;K_SYNC(); }
+        uint32_t done=k_acq(&kc1.done);
+        if(loops<4u) { kc1.stage=12u+loops*4u;K_SYNC(); }
         if(job!=kc1.seen) { kc1.seen=job;K_SYNC(); }
+        if(loops<4u) { kc1.stage=13u+loops*4u;K_SYNC(); }
         if(job!=done) {
             uint32_t next=done+1u;if(!next)next=1u;
             if(job==next&&kc1.check==K_C1_CHECK(kc1.fn,kc1.arg,job)) { kc1.stage=2;K_SYNC();kc1_job_fn(job);kc1.stage=3;k_rel(&kc1.done,job); }

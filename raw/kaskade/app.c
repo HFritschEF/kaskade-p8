@@ -254,7 +254,7 @@ static void draw_all(int force) {
     }
     if (force || h != shown_hash) {
         shown_hash = h;
-        line(0, "KASKADE RAW A9", 0x07ff, 0);
+        line(0, "KASKADE RAW A10", 0x07ff, 0);
         b[0] = 0; cat_u(b, preset + 1); cat(b, " "); cat(b, kaskade_preset_name(preset)); line(2, b, 0xffff, 0);
         b[0] = 0; cat(b, kaskade_category_name(kaskade_preset_category(preset))); cat(b, "  OCT "); cat_u(b, octave); line(3, b, 0x738e, 0);
         b[0] = 0;
@@ -280,7 +280,7 @@ static void draw_all(int force) {
     b[0] = 0; cat(b, "STIMMEN "); cat_u(b, (uint32_t)__builtin_popcount(kaskade_active_mask())); cat(b, " AUSF "); cat_u(b, deadline_misses); line(12, b, 0xffff, 0);
     b[0] = 0; cat(b, "V "); cat_u(b, sup_before >> 4); cat(b, "/"); cat_u(b, sup_before & 15u); cat(b, ">"); cat_u(b, sup_after >> 4); cat(b, "/"); cat_u(b, sup_after & 15u);
     cat(b, " BAD "); cat_u(b, kc1.bad); line(14, b, 0x738e, 0);
-    b[0] = 0; cat(b, "HB "); cat_u(b, kc1.beat % 100000u); cat(b, " S"); cat_u(b, kc1.stage); cat(b, " J"); cat_u(b, kc1.seen % 1000u); cat(b, "/"); cat_u(b, kc1.sent % 1000u);
+    b[0] = 0; cat(b, "HB "); cat_u(b, kc1.beat % 1000000u); cat(b, " S"); cat_u(b, kc1.stage); cat(b, " J"); cat_u(b, kc1.seen % 1000u); cat(b, "/"); cat_u(b, kc1.sent % 1000u);
     cat(b, " C"); cat_u(b, K_C1_CON & 15u); line(8, b, 0xffe0, 0);
     b[0] = 0; cat(b, "T0 "); cat_u(b, bench_k0i); cat(b, "/"); cat_u(b, bench_k0f); cat(b, " T2 "); cat_u(b, bench_k1i); cat(b, "/"); cat_u(b, bench_k1f); line(13, b, 0x07ff, 0);
 }
