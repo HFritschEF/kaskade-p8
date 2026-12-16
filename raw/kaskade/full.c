@@ -8,6 +8,7 @@
  *     offenen Hardware-Schicht von MC-1 (dspaudio) / SLOOP / Felucca (GPL-3.0-only).
  * Kaskade rechnet auf beiden Kernen (k_cpu1.c). */
 #include <stdint.h>
+#include <string.h>
 #include "fm1_time.h"
 #include "fm1_sys.h"
 #include "fm1_irq.h"
