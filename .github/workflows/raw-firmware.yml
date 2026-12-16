@@ -21,7 +21,9 @@ jobs:
           JIELI_TOOLCHAIN: /tmp/tc/jieli-linux-toolchains-20260730.1
         run: python3 tools/build_kaskade.py
       - name: Kaskade im Abbild?
-        run: grep -E " (kaskade_render_add|kaskade_job2|mc_c1_main|fm1_alnk0_irq|kc1_boot)$" build/kaskade.symbols
+        run: |
+          grep -E " (kaskade_render_add|kaskade_job2|mc_c1_main|fm1_alnk0_irq|kc1_boot)$" build/kaskade.symbols
+          awk '/<mc_c1_main>:/,/^$/' build/kaskade.dis | head -120
       - name: Paket (.fwsc) bauen und Lader simulieren
         env:
           JIELI_TOOLCHAIN: /tmp/tc/jieli-linux-toolchains-20260730.1
