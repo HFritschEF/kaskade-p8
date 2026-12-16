@@ -62,7 +62,7 @@ static int32_t acc[FRAMES*2];
 static int32_t usb_block[FRAMES*2];
 static volatile uint8_t in_audio;
 static volatile uint32_t milliseconds, deadline_misses, audio_half_changes;
-static volatile uint32_t render_us, peak_us, peak_reset_ms;
+static volatile uint32_t render_us, peak_us;
 static volatile uint32_t master_q16 = 65536u;
 static uint8_t flash_ok, irq_ready, audio_on;
 static volatile uint8_t ota_usb_owner;

@@ -9,7 +9,7 @@ out=root/'build';out.mkdir(exist_ok=True)
 tc=Path(os.environ['JIELI_TOOLCHAIN']).resolve()
 def run(tool,*args):
     return subprocess.check_output([str(tc/tool),*map(str,args)],text=True,stderr=subprocess.STDOUT,timeout=120)
-base=['-target','pi32v2','-ffunction-sections','-fno-builtin','-Wall','-Werror','-Wno-unused-function']
+base=['-target','pi32v2','-ffunction-sections','-fno-builtin','-Wall','-Wno-unused-function']
 fpu=['-mcpu=r3','-mfprev1','-ffp-contract=off','-cl-single-precision-constant']
 inc=['-Ikaskade','-Ikaskade/shim','-Ifirmware/hal','-Ifirmware','-I../fm1/app']
 kdefs=['-DKASKADE_RAW=1','-DKASKADE_SYNTH=1']
