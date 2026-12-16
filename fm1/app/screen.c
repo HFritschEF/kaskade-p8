@@ -1366,6 +1366,7 @@ static int dc_start(void) { return -1; }
 static void dc_stop(void) {}
 static int dc_on(void) { return 0; }
 static int dc_failed(void) { return 0; }
+static unsigned dc_c1con(void) { return 0; }
 #else
 #include "dualcore.h"
 #endif

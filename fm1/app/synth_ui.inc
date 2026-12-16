@@ -748,11 +748,20 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
             else if (!c2_done && now - c2_ms >= 2000U) {
                 c2_done = 1; notice_until = now + 3000U;
                 if (dc_on()) { dc_stop(); notice = "2 CORES OFF"; }
-                else notice = dc_start() ? "CORE 2 FAILED - 1 CORE" : "2 CORES ON (BETA)";
+                else {
+                    int r = dc_start();
+                    /* Diagnose mit Steuerregister von Kern 2 (vor dem Start), für die Fehlersuche */
+                    static char m[32];
+                    const char *t = r == -2 ? "CORE 2 IN USE " : r ? "CORE 2 FAILED " : "2 CORES ON ";
+                    unsigned v = dc_c1con(), n = 0;
+                    while (t[n]) { m[n] = t[n]; ++n; }
+                    for (int sh = 28; sh >= 0; sh -= 4) { unsigned d = (v >> sh) & 15U; m[n++] = (char)(d < 10 ? '0' + d : 'A' + d - 10); }
+                    m[n] = 0; notice = m; notice_until = now + 8000U;
+                }
             }
         } else { c2_ms = 0; c2_done = 0; }
         static unsigned c2_seen;
-        if (dc_failed() && !c2_seen) { c2_seen = 1; notice = "CORE 2 FAILED - 1 CORE"; notice_until = now + 3000U; }
+        if (dc_failed() == 1 && !c2_seen && !dc_on()) { c2_seen = 1; notice = "CORE 2 STOPPED - 1 CORE"; notice_until = now + 3000U; }
     }
     if (synth_dark) goto play;   /* im Dunkeln: nur spielen */
     /* Notaus wie überall: HOME + PLAY */

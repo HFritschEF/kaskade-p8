@@ -44,6 +44,7 @@ typedef struct {
 static mb_t mb __attribute__((aligned(64)));
 volatile uint32_t dc_c1_trace __attribute__((used));
 static volatile uint8_t c1_on, c1_fail;
+static uint32_t c1_con_before = 0xFFFFFFFFu;   /* Diagnose: wie stand Kern 2, bevor wir ihn angefasst haben */
 #define CHECK(fn, arg, job) ((uint32_t)(uintptr_t)(fn) ^ (arg) ^ (job) * 0x9E3779B1u)
 
 void dc_c1_main(void);
@@ -63,7 +64,11 @@ void __attribute__((section(".volatile_ram_code"), noreturn, used, noinline)) dc
     for (;;) {
         uint32_t j = mb.job;
         SYNC();
-        if (j == done) continue;
+        if (j == done) {
+            /* nicht ununterbrochen auf den Speicher hämmern: Kern 1 teilt sich Bus und Cache */
+            for (unsigned k = 0; k < 24u; ++k) __asm__ volatile("nop");
+            continue;
+        }
         if (j == done + 1u) {
             void (*fn)(uint32_t) = mb.fn;
             uint32_t arg = mb.arg;
@@ -113,6 +118,9 @@ int dc_start(void)
 {
     if (c1_on) return 0;
     if (c1_fail) return -1;
+    if (c1_con_before == 0xFFFFFFFFu) c1_con_before = C1_CON;
+    /* Läuft Kern 2 schon (eingeschaltet und nicht angehalten)? Dann benutzt ihn das SDK: nicht anfassen */
+    if ((c1_con_before & 0x8u) && !(c1_con_before & 0x2u)) { c1_fail = 2; return -2; }
     c1_halt();
     for (uint32_t i = 0; i < STACK_WORDS; i++) dc_c1_ustack[i] = MARK;
     mb.alive = 0; mb.bad = 0; mb.done = mb.job; mb.fn = 0;
@@ -153,3 +161,4 @@ void dc_stop(void)
 }
 int dc_on(void) { return c1_on; }
 int dc_failed(void) { return c1_fail; }
+unsigned dc_c1con(void) { return c1_con_before; }
