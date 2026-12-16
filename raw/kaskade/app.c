@@ -140,7 +140,7 @@ void fm1_alnk0_irq(void) {
     uint32_t g = master_q16;
     for (unsigned i = 0; i < FRAMES*2; i++) {
         int32_t v = (int32_t)(((int64_t)acc[i] * (int64_t)g) >> 17);
-        usb_block[i] = v >> 7;                              /* Q15 für USB-Audio */
+        usb_block[i] = v >> 6;                              /* Q15 für USB-Audio (ohne die -6 dB des Wandlers) */
         dma[half*FRAMES*2 + i] = v;
     }
     uac_tap(usb_block, FRAMES);
@@ -359,7 +359,7 @@ void fm1_cstart(void) {
         }
         notes = current; (void)held;
         int volume = fm1_adc_read(FM1_ADC_MASTER);
-        if (volume >= 0) { uint32_t v = (uint32_t)(volume < 0 ? 0 : volume > 1023 ? 1023 : volume); master_q16 = v * v * 65536u / (1023u*1023u); }
+        if (volume >= 0) { uint32_t v = (uint32_t)(volume < 0 ? 0 : volume > 1023 ? 1023 : volume); master_q16 = (uint32_t)((uint64_t)v * v * 65536u / (1023u*1023u)); }
         if (now - last_draw >= 100u) { last_draw = now; draw_all(0); }
     }
 }
