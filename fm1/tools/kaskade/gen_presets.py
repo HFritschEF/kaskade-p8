@@ -6,6 +6,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
 import library as L
 from osc3 import OSC3
+from fm_voicing import VOICING
 
 D = {p[0]: p[6] for p in L.PARAMS}
 trim_f = os.path.join(here, 'fm_trim.json')
@@ -15,15 +16,19 @@ lev = {(c['cat'], l['name']): l['plev'] for c in json.load(open(os.path.join(her
 def cl(v, lo, hi): return max(lo, min(hi, int(round(v))))
 def lg(v, lo, ratio, steps): return cl(steps * math.log(max(v, lo) / lo) / math.log(ratio), 0, steps)
 
+# Resonanz ab B5 auf der Minimoog-Kurve (kaskade.c: kres = 1,25 · res^1,6); die Bibliothek zählt linear zur
+# Singschwelle (k = res · 1,02): umgerechnet, damit jedes Preset dieselbe Rückkopplung behält
+def res_ab(r): return 0 if r <= 0 else cl(100 * (r * 1.02 / 1.25) ** 0.625, 0, 100)
+
 def layer(v, cat, name):
     g = lambda k: v.get(k, v.get(k + '_', D[k])) if k != 'as' else v.get('as_', v.get('as', D['as']))
     f = g('o2freq'); semi = cl(f, -7, 7)
     hc = g('hcut')
     out = [
-        cl(g('o1oct') + 1, 0, 3), cl(g('o1wave') * 20, 0, 60), cl(g('o2oct') + 1, 0, 3),
+        cl(g('o1oct') + 2, 0, 4), cl(g('o1wave') * 20, 0, 60), cl(g('o2oct') + 2, 0, 4),
         semi + 7, cl((f - semi) * 100 + 50, 0, 100), cl(g('o2wave') * 20, 0, 60), cl(g('sync'), 0, 1),
         cl(g('m1') * 100, 0, 100), cl(g('msub') * 100, 0, 100), cl(g('m2') * 100, 0, 100), cl(g('mnoise') * 100, 0, 100), cl(g('mfb') * 100, 0, 100),
-        lg(g('cut'), 20, 1000, 127), cl(g('res') * 100, 0, 100), lg(g('drive'), 1, 12, 100), cl(g('slope') - 1, 0, 3),
+        lg(g('cut'), 20, 1000, 127), res_ab(g('res')), lg(g('drive'), 1, 12, 100), cl(g('slope') - 1, 0, 3),
         cl(g('kbd') * 50, 0, 100), cl(g('feg') * 10 + 60, 0, 120), 0 if hc <= 20.5 else lg(hc, 20, 1000, 127),
     ]
     for k in ('fa', 'fd', 'fs', 'fr', 'aa', 'ad', 'as', 'ar'):
@@ -36,8 +41,8 @@ def layer(v, cat, name):
             int(g('pmfreq')) | int(g('pmshape')) << 1 | int(g('pmlpf')) << 2,
             cl(lev.get((cat, name), 0) * 2 + 48, 0, 84)]
     assert len(out) == 39, len(out)
-    o3 = OSC3.get(name)   # dritter Oszillator (osc3.py), sonst aus
-    out += [cl(o3[0] + 1, 0, 3), cl(o3[1] * 20, 0, 60), cl(o3[2] * 10 + 70, 0, 140), cl(o3[3] * 100, 0, 100)] if o3 else [1, 20, 70, 0]
+    o3 = VOICING[name]['o3'] if 'o3' in VOICING.get(name, {}) else OSC3.get(name)   # dritter Oszillator (fm_voicing.py, osc3.py), sonst aus
+    out += [cl(o3[0] + 2, 0, 4), cl(o3[1] * 20, 0, 60), cl(o3[2] * 10 + 70, 0, 140), cl(o3[3] * 100, 0, 100)] if o3 else [2, 20, 70, 0]
     return out
 
 def glob(v):
@@ -81,6 +86,7 @@ for cname, plist in L.LIBRARY:
         s = short(nm); k = 2
         while s in names: s = s[:10] + str(k); k += 1
         names.add(s)
+        v = {**v, **{k: x for k, x in VOICING.get(nm, {}).items() if k != 'o3'}}
         lv = layer(v, cname, nm); lv[38] = cl(lv[38] + 2 * trim.get(str(base + k0), 0), 0, 84)   # 38 = LEVEL
         pres.append((s, glob(v), lv)); fullidx.append(base + k0)
 
@@ -91,7 +97,8 @@ src = open(os.path.join(here, '..', '..', 'app', 'kaskade.c')).read()
 def defs(table):
     body = src[src.index(table):]; body = body[body.index('{') + 1: body.index('};')]
     # {"NAME", max, default, …} – max darf ein Ausdruck sein (z. B. KASKADE_HAS_MULTI ? 3 : 2)
-    return [int(m.group(1)) for m in re.finditer(r'\{"[^"]*", [^,]+, (\d+)', body)]
+    # MV_ALL: „alle Stimmen“, in den Presets als 2 (= 6 im FM1-Open-Build) gespeichert
+    return [int({'MV_ALL': '2'}.get(m.group(1), m.group(1))) for m in re.finditer(r'\{"[^"]*", [^,]+, (\w+)', body)]
 LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
 assert len(LDEF) == 43 and len(GDEF) == 14, (len(LDEF), len(GDEF))
 blob, offs = [], []

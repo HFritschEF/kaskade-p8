@@ -54,7 +54,7 @@ static float k_sr = 44100.0f;   /* Abtastrate des Hosts */
 /* ======================================================================
  * Parameter
  * ====================================================================== */
-static const char *const n_oct[] = {"16'", "8'", "4'", "2'"};
+static const char *const n_oct[] = {"32'", "16'", "8'", "4'", "2'"};
 static const char *const n_off[] = {"OFF", "ON"};
 static const char *const n_slope[] = {"6 DB", "12 DB", "18 DB", "24 DB"};
 static const char *const n_lfo[] = {"TRI", "SQUARE", "SAW", "RAMP", "S&H"};
@@ -81,7 +81,7 @@ static const char *const n_bend[] = {"2", "7", "12"};
 static const char *const n_div[] = {"1/16", "1/8T", "1/8", "1/8D", "1/4"};
 
 static const fm1_param_t layer_params[KL_COUNT] = {
-    {"OSC1 OCT", 3, 1, n_oct}, {"OSC1 WAV", 60, 20, 0}, {"OSC2 OCT", 3, 1, n_oct},
+    {"OSC1 OCT", 4, 2, n_oct}, {"OSC1 WAV", 60, 20, 0}, {"OSC2 OCT", 4, 2, n_oct},
     {"OSC2 SEM", 14, 7, 0}, {"OSC2 FIN", 100, 57, 0}, {"OSC2 WAV", 60, 20, 0}, {"SYNC", 1, 0, n_off},
     {"OSC1 LVL", 100, 100, 0}, {"SUB", 100, 0, 0}, {"OSC2 LVL", 100, 80, 0}, {"NOISE", 100, 0, 0}, {"FEEDBACK", 100, 0, 0},
     {"CUTOFF", 127, 92, 0}, {"RESO", 100, 20, 0}, {"DRIVE", 100, 16, 0}, {"SLOPE", 3, 3, n_slope},
@@ -91,9 +91,9 @@ static const fm1_param_t layer_params[KL_COUNT] = {
     {"LFO WAVE", 4, 0, n_lfo}, {"LFO RATE", 127, 79, 0}, {"LFO>PIT", 100, 0, 0}, {"LFO>FLT", 100, 0, 0}, {"LFO>WAV", 100, 0, 0},
     {"GLIDE", 100, 0, 0}, {"ANALOG", 100, 40, 0}, {"VELOCITY", 100, 50, 0},
     {"PM FENV", 100, 50, 0}, {"PM OSC2", 100, 50, 0}, {"PM DEST", 7, 0, n_pm}, {"LEVEL", 84, 51, 0},
-    {"OSC3 OCT", 3, 1, n_oct}, {"OSC3 WAV", 60, 20, 0}, {"OSC3 TUN", 140, 70, 0}, {"OSC3 LVL", 100, 0, 0}};
+    {"OSC3 OCT", 4, 2, n_oct}, {"OSC3 WAV", 60, 20, 0}, {"OSC3 TUN", 140, 70, 0}, {"OSC3 LVL", 100, 0, 0}};
 static const fm1_param_t global_params[KG_COUNT] = {
-    {"MODE", KASKADE_HAS_MULTI ? 3 : 2, 0, n_mode}, {"VOICES", MV_MAX, MV_MAX, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
+    {"MODE", KASKADE_HAS_MULTI ? 3 : 2, 0, n_mode}, {"VOICES", MV_MAX, MV_ALL, n_mv}, {"UNI DET", 60, 15, 0}, {"DISTORT", 100, 0, 0},
     {"SPREAD", 100, 50, 0}, {"MOD FX", 3, 0, n_fx}, {"FX MIX", 100, 40, 0}, {"FX RATE", 127, 60, 0},
     {"FX DEPTH", 100, 50, 0}, {"VOLUME", 127, 89, 0}, {"BEND", 2, 0, n_bend},
     {"DLY MIX", 100, 0, 0}, {"DLY TIME", 4, 2, n_div}, {"FEEDBACK", 100, 40, 0}};
@@ -218,7 +218,7 @@ KC const char *kaskade_format(unsigned p, unsigned v, char out[12])
 struct layer_dsp {
     float w1, w2, oct1, oct2, semi2, sync, w3, oct3, semi3;
     float m1, msub, m2, mnoise, mfb, m3;
-    float cutoct, res, drive, post, mk, kbd, feg, hcutoct;
+    float cutoct, res, kres, drive, post, mk, kbd, feg, hcutoct;
     int slope;
     float cfa, cfd, fs, cfr, caa, cad, as, car;
     float lwave, linc, lpitch, lfilt, lpwm;
@@ -238,22 +238,33 @@ static struct kaskade_patch patch;
 static volatile unsigned k_track1, k_muted;   /* Spur + 1, 0 = keine */
 
 static KC float coef(float seconds, float k) { return kexpm1n(k / ((seconds < 1e-4f ? 1e-4f : seconds) * KSR)); }
+#ifndef K_IN
+#define K_IN 0.5f
+#endif
 static KC void derive_layer(unsigned l)
 {
     const uint8_t *v = patch.l[l];
     struct layer_dsp d;
     d.w1 = (float)v[KL_O1WAVE] / 20.0f; d.w2 = (float)v[KL_O2WAVE] / 20.0f;
-    d.oct1 = 12.0f * ((float)v[KL_O1OCT] - 1.0f); d.oct2 = 12.0f * ((float)v[KL_O2OCT] - 1.0f);
+    d.oct1 = 12.0f * ((float)v[KL_O1OCT] - 2.0f); d.oct2 = 12.0f * ((float)v[KL_O2OCT] - 2.0f);
     d.semi2 = (float)((int)v[KL_O2FREQ] - 7) + ((float)v[KL_O2FINE] - 50.0f) / 100.0f;
-    d.w3 = (float)v[KL_O3WAVE] / 20.0f; d.oct3 = 12.0f * ((float)v[KL_O3OCT] - 1.0f);
+    d.w3 = (float)v[KL_O3WAVE] / 20.0f; d.oct3 = 12.0f * ((float)v[KL_O3OCT] - 2.0f);
     d.semi3 = ((float)v[KL_O3TUNE] - 70.0f) / 10.0f; d.m3 = (float)v[KL_M3] / 100.0f;
     d.sync = (float)v[KL_SYNC];
     d.m1 = (float)v[KL_M1] / 100.0f; d.msub = (float)v[KL_MSUB] / 100.0f; d.m2 = (float)v[KL_M2] / 100.0f;
     d.mnoise = (float)v[KL_MNOISE] / 100.0f; d.mfb = (float)v[KL_MFB] / 100.0f;
     d.cutoct = klog2(v_cut(v[KL_CUT])); d.res = (float)v[KL_RES] / 100.0f;
+    /* Pegelplan wie beim Minimoog (FMini-1 nach Messungen am CA-72): der Ladder läuft unter seinem Knie, die
+     * Resonanz bleibt stark und der Drive-Regler übersteuert erst, wenn man ihn aufdreht. K_IN senkt den Eingang,
+     * der Ausgang hebt dasselbe wieder an: lineare Klänge bleiben gleich laut. */
     d.drive = v_drive(v[KL_DRIVE]) * 0.5f;
-    d.post = 1.15f / kpow(d.drive < 0.5f ? 0.5f : d.drive, 0.3f);
-    d.mk = 1.0f + 1.1f * d.res * d.res;
+    d.post = 1.15f / kpow(d.drive < 0.5f ? 0.5f : d.drive, 0.3f) / K_IN;
+    d.drive *= K_IN;
+    /* Emphasis-Kurve wie am Minimoog: unten behutsam, ab ~85 % singt der Ladder, ganz rechts deutlich darüber
+     * (kres = Rückkopplung relativ zur Singschwelle). Die Bassverluste bei viel Resonanz werden nur zum Teil
+     * ausgeglichen – so steht die Resonanz vor dem Klang statt in ihm. */
+    d.kres = 1.25f * kpow(d.res < 1e-4f ? 1e-4f : d.res, 1.6f);
+    d.mk = 1.0f + 0.55f * d.kres * d.kres;
     d.slope = v[KL_SLOPE] + 1;
     d.kbd = (float)v[KL_KBD] / 50.0f; d.feg = ((float)v[KL_FEG] - 60.0f) / 10.0f;
     d.hcutoct = v[KL_HCUT] ? klog2(v_cut(v[KL_HCUT])) : 0.0f;
@@ -274,7 +285,7 @@ static KC void derive_global(void)
 {
     const uint8_t *g = patch.g;
     GD.mode = g[KG_MODE]; GD.mvoices = (int)kaskade_voice_count(g[KG_MVOICES]); GD.fx = g[KG_FX];
-    GD.hq = g[KG_MVOICES] >= MV_HQ0;
+    GD.hq = g[KG_MVOICES] >= MV_HQ0 || (MV_HQ0 < 99 && GD.mode == 1);   /* Mono: nur eine Stimme, HQ kostet nichts */
 #if KASKADE_HAS_MULTI && KASKADE_MULTI_LAYERS < 6
     if (GD.mode == KASKADE_MULTI && GD.mvoices > KASKADE_LAYERS) GD.mvoices = KASKADE_LAYERS;
 #endif
@@ -403,7 +414,7 @@ static volatile unsigned active_mask;
 enum { FXN = 2048 };
 static float fxl[FXN], fxr[FXN];
 static unsigned fxw;
-static float fxph, fxs, dcx[2], dcy[2];
+static float fxph, fxs, dcx[2], dcy[2], th_hp[2], th_cp[2], th_l1[2], th_l2[2];
 /* Delay: eine Leitung mit halber Abtastrate in 16 Bit (32 KB, bis 0,74 s), dunkles Feedback */
 enum { DN = 16384 };
 static int16_t dline[DN];
@@ -702,7 +713,7 @@ static KA void voice_control(struct voice *v, float k_frac)
      * die Resonanz singt etwas über der Eckfrequenz, der Bass bleibt bei hoher Resonanz voller.
      * Mit dem Pol singt der Ladder schon bei k ≈ K_SING statt 4. */
     float gx = 0.76f * g, Gx = gx / (1.0f + gx);
-    float k = K_SING * L->res * 1.02f;
+    float k = K_SING * L->kres;
     float c0 = G * G * G * b, c1 = G * G * b, c2 = G * b, G4 = G * G * G * G, inv = 1.0f / (1.0f + k * Gx * G4);
     if (v->fresh) {
         v->fresh = 0;
@@ -878,11 +889,27 @@ KA void kaskade_render_add(int32_t *output)
     active_mask = mask;
     /* Bus: Distortion */
     if (GD.dist > 0.002f) {
-        float dd = 1.0f + GD.dist * GD.dist * 24.0f, b = 0.18f * GD.dist, tb = T(b), mx = GD.dist * 8.0f > 1.0f ? 1.0f : GD.dist * 8.0f;
-        float gg = 1.1f / (1.0f + GD.dist * 1.6f);
-        for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
-            float a = tl[j], c = tr[j];
-            tl[j] = a + ((T(a * dd + b) - tb) * gg - a) * mx; tr[j] = c + ((T(c * dd + b) - tb) * gg - c) * mx;
+        /* Röhren-Drive nach FMini-1 (fx.c TUBE): Tiefen unter ~55 Hz aus dem Begrenzer heraus, zwei Trioden-Stufen
+         * mit Vorspannung (gerade Obertöne), dazwischen ein Koppelkondensator (~27 Hz), danach ein zweipoliger
+         * Tiefpass, der mit dem Drive schließt. Bissig statt verwaschen: die Obertöne entstehen hinter dem Filter. */
+        const float dr = GD.dist * 127.0f, g1 = 5.0f * (1.0f + dr * dr / 2048.0f), g2 = 1.0f + dr * (48.0f / 4096.0f);
+        const float b1 = 0.198f, b2 = 0.0458f, c1 = T(b1), c2 = T(b2);
+        float kt = (32900.0f - dr * 95.0f) * (1.0f / 32768.0f); kt = kt < 0.08f ? 0.08f : kt > 0.99f ? 0.99f : kt;
+        const float mk = (30000.0f - dr * 120.0f) * (1.0f / 32768.0f) * 0.62f, mx = GD.dist * 8.0f > 1.0f ? 1.0f : GD.dist * 8.0f;
+        float *buf[2] = {tl, tr};
+        for (unsigned c = 0; c < 2; ++c) {
+            float hp = th_hp[c], cp = th_cp[c], l1 = th_l1[c], l2 = th_l2[c], *b = buf[c];
+            for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
+                float a = b[j];
+                hp += (a - hp) * (1.0f / 128.0f);
+                float x = (a - hp) * g1 + b1;
+                float y = T(x) - c1;
+                cp += (y - cp) * (1.0f / 256.0f); y -= cp;
+                y = T(y * g2 + b2) - c2;
+                l1 += (y - l1) * kt; l2 += (l1 - l2) * kt;
+                b[j] = a + (l2 * mk - a) * mx;
+            }
+            th_hp[c] = hp; th_cp[c] = cp; th_l1[c] = l1; th_l2[c] = l2;
         }
     }
     /* Modulationseffekt */
@@ -1184,14 +1211,31 @@ static KC void patch_from_v1(struct kaskade_patch *d, const struct kaskade_patch
     memcpy(d->name, o->name, 12); memcpy(d->layer_preset, o->layer_preset, KASKADE_LAYERS);
     d->arp_len = o->arp_len; d->arp_steps = o->arp_steps;
 }
-/* Gespeicherten Klang lesen, ob alt oder neu (Länge sagt es): 0 = ok */
+/* Stände vor B5 (Format 2): Oktavlagen ohne 32' (eine Stufe tiefer gezählt), Resonanz linear zur Singschwelle.
+ * Umgerechnet, damit sie gleich klingen. */
+static KC void patch_from_v2(struct kaskade_patch *p)
+{
+    for (unsigned l = 0; l < KASKADE_LAYERS; ++l) {
+        uint8_t *v = p->l[l];
+        static const uint8_t oc[3] = {KL_O1OCT, KL_O2OCT, KL_O3OCT};
+        for (unsigned i = 0; i < 3; ++i) v[oc[i]] = (uint8_t)(v[oc[i]] < 3 ? v[oc[i]] + 1 : 4);
+        float r = (float)v[KL_RES] * 0.0102f / 1.25f;
+        unsigned n = (unsigned)(100.0f * kpow(r < 1e-4f ? 1e-4f : r, 0.625f) + 0.5f);
+        v[KL_RES] = (uint8_t)(v[KL_RES] ? (n > 100 ? 100 : n) : 0);
+    }
+}
+/* Gespeicherten Klang lesen, ob alt oder neu (Länge sagt es; dahinter ein Formatbyte ab B5): 0 = ok */
 KC int kaskade_patch_import(struct kaskade_patch *d, const void *buf, int bytes)
 {
-    if (bytes >= (int)sizeof *d) { memcpy(d, buf, sizeof *d); return 0; }
+    if (bytes >= (int)sizeof *d) {
+        memcpy(d, buf, sizeof *d);
+        if (bytes == (int)sizeof *d || ((const uint8_t *)buf)[sizeof *d] < 3) patch_from_v2(d);
+        return 0;
+    }
     if (bytes >= (int)sizeof(struct kaskade_patch_v1) - 2) {
         struct kaskade_patch_v1 o; memset(&o, 0, sizeof o);   /* ohne Arp-Bytes (noch älter): 0 = Standard */
         memcpy(&o, buf, (unsigned)bytes < sizeof o ? (unsigned)bytes : sizeof o);
-        patch_from_v1(d, &o); return 0;
+        patch_from_v1(d, &o); patch_from_v2(d); return 0;
     }
     return -1;
 }
@@ -1212,7 +1256,7 @@ int vibe_store_delete(const char *name);
 static void kf_name(char n[5], unsigned i) { n[0] = 'f'; n[1] = (char)('0' + i / 100); n[2] = (char)('0' + i / 10 % 10); n[3] = (char)('0' + i % 10); n[4] = 0; }
 static void kp_override(unsigned i, uint8_t g[KG_COUNT], uint8_t l[KL_COUNT])
 {
-    struct kaskade_patch o; uint8_t raw[sizeof o]; char n[5]; kf_name(n, i);
+    struct kaskade_patch o; uint8_t raw[sizeof o + 1]; char n[5]; kf_name(n, i);
     if (kaskade_patch_import(&o, raw, vibe_store_read(n, raw, sizeof raw))) return;   /* auch ältere Stände */
     memcpy(g, o.g, KG_COUNT); memcpy(l, o.l[0], KL_COUNT);
 }
@@ -1221,7 +1265,8 @@ int kaskade_factory_store(int layer)
     struct kaskade_patch c; int i = kf_index(layer, &c); char n[5];
     if (i < 0) return 1;
     kf_name(n, (unsigned)i);
-    return vibe_store_write(n, &c, sizeof c) ? -1 : 0;
+    uint8_t raw[sizeof c + 1]; memcpy(raw, &c, sizeof c); raw[sizeof c] = 3;   /* Formatbyte */
+    return vibe_store_write(n, raw, sizeof raw) ? -1 : 0;
 }
 int kaskade_factory_reset(int layer)
 {
@@ -1289,7 +1334,7 @@ static KC int ks_write(unsigned slot, const struct kaskade_patch *p)
     struct ks_record *rec = &all[slot % KS_PER_SECTOR];
     memset(rec, 0xff, sizeof *rec);
     if (p) {
-        rec->magic = KS_MAGIC2; rec->slot = (uint8_t)slot; rec->track = (uint8_t)kaskade_track(); rec->version = 2; rec->pad = 0;
+        rec->magic = KS_MAGIC2; rec->slot = (uint8_t)slot; rec->track = (uint8_t)kaskade_track(); rec->version = 3; rec->pad = 0;
         rec->patch = *p;
         rec->crc = ~groove_crc32(~0U, rec, offsetof(struct ks_record, crc));
     }
@@ -1308,6 +1353,7 @@ static KC int ks_read(unsigned slot, struct ks_record *rec)
         r = fm1_flash_read(ks_addr(slot) + (slot % KS_PER_SECTOR) * sizeof o, &o, sizeof o);
         if (!r && ks_ok_v1(&o) && o.slot == slot) ks_from_v1(rec, &o); else if (!r) r = 1;
     }
+    if (!r && rec->version < 3) { patch_from_v2(&rec->patch); rec->version = 3; }
     return r;
 }
 KC int kaskade_store(unsigned slot) { return slot < KS_FACTORY0 ? ks_write(slot, &patch) : -1; }

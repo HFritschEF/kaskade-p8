@@ -14,7 +14,7 @@ src=open(os.path.join(h,'..','..','app','kaskade_presets.inc')).read()
 mp=json.load(open(os.path.join(h,'kp_map.json')))
 for line in open(sys.argv[2]):
     i,db,pk=line.split(); i=mp[int(i)]; db=float(db); pk=float(pk)
-    target=-17.0   # gemessen über 370 ms: Plucks und Flächen gleich laut (vorher Spitzenfenster)
+    target=-14.0 if i<10 else -17.0   # gemessen über 370 ms; Bässe (0..9) 3 dB lauter, wie bei der FMini-1
     d=target-db
     if pk*10**(d/20)>0.95: d=20*__import__('math').log10(0.95/pk)
     trim[str(i)]=round(trim.get(str(i),0)+d*0.9,1)
