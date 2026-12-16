@@ -272,7 +272,7 @@ static void draw_all(int force) {
         b[0] = 0; cat(b, kc1.status == K_C1_READY ? (k_use_core2 ? "2 KERNE AN" : "2 KERNE AUS (PLAY)") : kc1.status == K_C1_OFF ? "KERN 2 AUS" : "KERN 2 FEHLER ");
         if (kc1.status > K_C1_READY) cat_u(b, kc1.status);
         line(9, b, kc1.status > K_C1_READY ? 0xf800 : 0x07e0, 0);
-        line(15, audio_on ? (message ? message : "") : "SICHERER START", 0xffe0, 0);
+        line(7, audio_on ? (message ? message : "") : "SICHERER START", 0xffe0, 0);
     }
     /* Messwerte: Audio-Interrupt-Zeit (Budget 2902 US je 128 Samples) */
     b[0] = 0; cat(b, "ZEIT "); cat_u(b, render_us); cat(b, " MAX "); cat_u(b, peak_us); line(10, b, 0xffff, 0);
@@ -280,6 +280,8 @@ static void draw_all(int force) {
     b[0] = 0; cat(b, "STIMMEN "); cat_u(b, (uint32_t)__builtin_popcount(kaskade_active_mask())); cat(b, " AUSF "); cat_u(b, deadline_misses); line(12, b, 0xffff, 0);
     b[0] = 0; cat(b, "V "); cat_u(b, sup_before >> 4); cat(b, "/"); cat_u(b, sup_before & 15u); cat(b, ">"); cat_u(b, sup_after >> 4); cat(b, "/"); cat_u(b, sup_after & 15u);
     cat(b, " BAD "); cat_u(b, kc1.bad); line(14, b, 0x738e, 0);
+    b[0] = 0; cat(b, "HB "); cat_u(b, kc1.beat % 100000u); cat(b, " S"); cat_u(b, kc1.stage); cat(b, " J"); cat_u(b, kc1.seen % 1000u); cat(b, "/"); cat_u(b, kc1.sent % 1000u);
+    cat(b, " C"); cat_u(b, K_C1_CON & 15u); line(15, b, 0x738e, 0);
     b[0] = 0; cat(b, "T0 "); cat_u(b, bench_k0i); cat(b, "/"); cat_u(b, bench_k0f); cat(b, " T2 "); cat_u(b, bench_k1i); cat(b, "/"); cat_u(b, bench_k1f); line(13, b, 0x07ff, 0);
 }
 static void ota_idle(void) {

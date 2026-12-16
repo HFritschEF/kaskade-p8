@@ -35,12 +35,12 @@ jobs:
           build/ldr-test build/previous-test-only.fwsc build/mc-1-EXPERIMENTAL.fwsc
           cc -O1 -g -std=c11 -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all tests/ota_test.c -o build/test-ota-sanitized
           build/test-ota-sanitized build/mc-1-EXPERIMENTAL.fwsc
-          cp build/mc-1-EXPERIMENTAL.fwsc build/Kaskade-Raw-A4.fwsc
+          cp build/mc-1-EXPERIMENTAL.fwsc build/Kaskade-Raw-A5.fwsc
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Kaskade-Raw-A4
+          name: Kaskade-Raw-A5
           path: |
-            raw/build/Kaskade-Raw-A4.fwsc
+            raw/build/Kaskade-Raw-A5.fwsc
             raw/build/*.json
             raw/build/kaskade.symbols

@@ -25,11 +25,11 @@ static struct {
     volatile uint32_t arg, check;
     uint32_t pad0[12];
     KAtomic done, alive;                     /* Kern 2 */
-    volatile uint32_t bad, bad_job, job_ticks, peak_ticks;
-    uint32_t pad1[10];
+    volatile uint32_t bad, bad_job, job_ticks, peak_ticks, beat, stage, seen;
+    uint32_t pad1[7];
     volatile uint32_t status, failures, jobs, wait_ticks, peak_wait;   /* nur Kern 0 */
     uint32_t sent;
-} kc1 __attribute__((aligned(64)));
+} kc1 __attribute__((section(".pool"),aligned(64)));   /* wie MC-1: Postfach im Pool-RAM */
 static unsigned kc1_held;
 extern void mc_c1_entry(void);
 extern uint32_t _mc_c1_ustack[],_mc_c1_sstack[];
@@ -71,11 +71,14 @@ void __attribute__((section(".c1_text"),noreturn,used)) mc_c1_main(void) {
     /* Div-0-Falle aus (der Compiler zieht float-Divisionen vor ihre Prüfung), Stapelgrenze an */
     *(volatile uint32_t *)0x1eef2d0u=(*(volatile uint32_t *)0x1eef2d0u&~((1u<<2)|(0x1fu<<16)))|(1u<<3);
     k_rel(&kc1.alive,kc1_test_fn());
-    for(;;) {
+    kc1.stage=1;
+    for(uint32_t loops=0;;loops++) {
+        if(!(loops&1023u)) { kc1.beat=loops;K_SYNC(); }   /* Lebenszeichen */
         uint32_t job=k_acq(&kc1.request),done=k_acq(&kc1.done);
+        if(job!=kc1.seen) { kc1.seen=job;K_SYNC(); }
         if(job!=done) {
             uint32_t next=done+1u;if(!next)next=1u;
-            if(job==next&&kc1.check==K_C1_CHECK(kc1.fn,kc1.arg,job)) { kc1_job_fn(job);k_rel(&kc1.done,job); }
+            if(job==next&&kc1.check==K_C1_CHECK(kc1.fn,kc1.arg,job)) { kc1.stage=2;K_SYNC();kc1_job_fn(job);kc1.stage=3;k_rel(&kc1.done,job); }
             else if(kc1.bad_job!=job) { kc1.bad_job=job;K_SYNC();kc1.bad=kc1.bad+1u;K_SYNC(); }
         }
         else for(unsigned k=0;k<16u;k++)__asm__ volatile("nop");   /* den Bus nicht dauernd belegen */
