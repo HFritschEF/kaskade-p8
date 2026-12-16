@@ -28,7 +28,7 @@ jobs:
           git clone --depth 1 --single-branch --branch AC79NN_SDK_V1.2.1_2023-12-13 --filter=blob:none --sparse https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git /tmp/sdk
           git -C /tmp/sdk sparse-checkout set cpu/wl82/tools
           test "$(git -C /tmp/sdk rev-parse HEAD)" = d179b4484759423312073f5fbb232501aa491047
-          python3 tools/build_package.py
+          python3 tools/build_kaskade_package.py
           cc -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all tests/ldr_test.c -o build/ldr-test
           build/ldr-test build/previous-test-only.fwsc build/mc-1-EXPERIMENTAL.fwsc
           cc -O1 -g -std=c11 -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all tests/ota_test.c -o build/test-ota-sanitized
