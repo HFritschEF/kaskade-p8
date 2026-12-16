@@ -110,6 +110,9 @@ int kaskade_user_load(unsigned n);   /* 0 geladen, 1 leer, <0 Fehler */
 int kaskade_factory_store(int layer);
 int kaskade_factory_reset(int layer);
 unsigned kaskade_overload(void);
+/* Kaskade Raw: Rechenzeit des letzten Audio-Blocks melden (aus dem Interrupt); aktuelle Stimmen-Obergrenze */
+void kaskade_cpu_report(unsigned us, unsigned budget);
+unsigned kaskade_voice_limit(void);
 unsigned kaskade_voice_count(unsigned g);   /* Wert von KG_MVOICES -> Stimmen */
 /* Anzeige: Wert v von Parameter p (< 64 Ebene, >= 64 global) als Text, gibt die Einheit zurück */
 const char *kaskade_format(unsigned p, unsigned v, char out[12]);   /* Überlast: Stimmen reduzieren, neue Zahl */

@@ -428,6 +428,10 @@ static unsigned rr;
 /* Höchstzahl gleichzeitiger Stimmen: der FM-1 schafft 6 Stimmen mit langem Ausklang nicht sicher */
 #define K_CAP0 KASKADE_VOICES   /* 6; bei Überlast gibt Kaskade selbst Stimmen ab */
 static unsigned sus, last_note, k_cap = K_CAP0;
+/* Rechenzeit-Wächter (Kaskade Raw): Stimmenzahl so, dass der Audio-Block sicher unter dem Budget bleibt.
+ * Vorher erst nach Aussetzern eine Stimme weniger – die Aussetzer klangen wie Verzerrung. */
+static unsigned k_dyn = K_CAP0;
+static float k_per, k_ovh = 250.0f;
 static float bend_v, mw;
 static volatile unsigned active_mask;
 /* Bus-Effekte */
@@ -464,6 +468,7 @@ static KA KS void mono(unsigned n, float vel, int trig)
     if (GD.mode == KASKADE_MONO) { V[0].layer = 0; start(&V[0], n, vel, 0, trig); return; }
     unsigned N = (unsigned)GD.mvoices;
     if (N > k_cap) N = k_cap;
+    if (N > k_dyn) N = k_dyn;
     for (unsigned i = 0; i < N; ++i) {
         V[i].layer = 0;
         start(&V[i], n, vel, ((float)i / (float)(N - 1) - 0.5f) * 2.0f * GD.udet, trig);
@@ -482,6 +487,7 @@ static KA KS void note_on_l(unsigned n, float vel, unsigned layer)
 {
     unsigned N = (unsigned)GD.mvoices;
     if (N > k_cap) N = k_cap;
+    if (N > k_dyn) N = k_dyn;
     struct voice *v = 0;
     for (unsigned i = 0; i < N; ++i) if (V[i].gate && V[i].note == n && V[i].layer == layer) { v = &V[i]; break; }
     for (unsigned i = 0; i < N && !v; ++i) if (!V[i].act) v = &V[i];
@@ -509,6 +515,7 @@ static KA KS void note_on(unsigned n, float vel)
     if (IS_POLY(md)) {
         unsigned N = (unsigned)GD.mvoices;
         if (N > k_cap) N = k_cap;   /* Überlast: weniger Stimmen */
+        if (N > k_dyn) N = k_dyn;
         struct voice *v = 0;
         for (unsigned i = 0; i < N; ++i) if (V[i].gate && V[i].note == n) { v = &V[i]; break; }
 #if KASKADE_HAS_MULTI
@@ -1108,6 +1115,31 @@ KA void kaskade_render_add(int32_t *output)
     }
 }
 unsigned kaskade_active_mask(void) { return active_mask; }
+/* Nach jedem Audio-Block (aus dem Interrupt, nach dem Rechnen): us = Rechenzeit des ganzen Blocks.
+ * Modell: us = Grundlast + Stimmen · Kosten je Stimme (beide Kerne zusammen). Daraus die Stimmenzahl für
+ * 85 % des Budgets; wird es trotzdem eng (über 92 %), klingt sofort die leiseste Stimme in ~5 ms aus. */
+KA void kaskade_cpu_report(unsigned us, unsigned budget)
+{
+    unsigned n = 0;
+    for (unsigned i = 0; i < KASKADE_VOICES; ++i) n += V[i].act && !V[i].kill;
+    float t = (float)us;
+    if (!n) { k_ovh += (t - k_ovh) * 0.05f; if (k_ovh > 0.5f * (float)budget) k_ovh = 0.5f * (float)budget; return; }
+    float per = (t - k_ovh) / (float)n; if (per < 20.0f) per = 20.0f;
+    k_per = per > k_per ? per : k_per + (per - k_per) * 0.01f;   /* steigt sofort, fällt langsam (~0,3 s) */
+    float c = (0.85f * (float)budget - k_ovh) / k_per;
+    k_dyn = c < 2.0f ? 2U : c >= (float)K_CAP0 ? K_CAP0 : (unsigned)c;
+    if (t > 0.92f * (float)budget && n > 2) {
+        struct voice *q = 0;
+        for (unsigned pass = 0; pass < 2 && !q; ++pass)
+            for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
+                struct voice *x = &V[i];
+                if (!x->act || x->kill || (pass == 0 && x->gate)) continue;
+                if (!q || x->ae < q->ae) q = x;
+            }
+        if (q) { q->gate = q->held = 0; q->ast = q->fst = 3; q->kill = 1; }
+    }
+}
+unsigned kaskade_voice_limit(void) { return k_dyn < k_cap ? k_dyn : k_cap; }
 /* Bei Überlast des Audio-Interrupts: eine Stimme weniger (mindestens 2); gibt die neue Zahl zurück */
 static unsigned k_ovl_cap = K_CAP0;
 KC unsigned kaskade_overload(void)

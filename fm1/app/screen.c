@@ -2697,8 +2697,9 @@ void groove_screen_control(void)
         if (health.underruns != health_underruns || dma.overruns != health_dma) {
             if (kaskade_track() < GROOVE_TRACKS) {
                 /* Kaskade gibt automatisch Stimmen ab, bis der Prozessor nachkommt */
-                static char kn[] = "OVERLOAD: KASKADE 0 VOICES";
-                kn[18] = (char)('0' + kaskade_overload());
+                static char kn[] = "OVERLOAD: KASKADE 00 VOICES";
+                unsigned nv = kaskade_overload();   /* zweistellig: bei 10-12 Stimmen stand hier ein Sonderzeichen */
+                kn[18] = (char)('0' + nv / 10U); kn[19] = (char)('0' + nv % 10U);
                 notice = kn;
             } else notice = "AUDIO OVERLOAD - REDUCE VOICES";
             notice_until = now + 2500U;

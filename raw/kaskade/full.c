@@ -321,6 +321,7 @@ void fm1_alnk0_irq(void)
     fm1_audio_ack_half();
     uint32_t us = (fm1_ticks() - start) / 24u;
     render_us = us; if (us > peak_us) peak_us = us;
+    if (audio_on) kaskade_cpu_report(us, FRAMES * 1000000u / K_RATE);   /* Stimmen nach Rechenzeit */
     if (us >= FRAMES * 1000000u / K_RATE || changed) { if (miss_hold) --miss_hold; else deadline_misses++; }
     RING_PUBLISH(); in_audio = 0;
 }
