@@ -304,7 +304,11 @@ static KC void derive_global(void)
     GD.fxmix = (float)g[KG_FXMIX] / 100.0f; GD.fxinc = v_fxrate(g[KG_FXRATE]) / KSR * (float)FM1_BLOCK_FRAMES;
     GD.fxdepth = (float)g[KG_FXDEPTH] / 100.0f;
     GD.cslew = coef(0.012f, (float)FM1_BLOCK_FRAMES);   /* Ecken der Cutoff-Rampe runden (12 ms) */
+    /* VOLUME (Lautstärke des Klangs): bis zum Grundwert 89 wie bisher; darüber nur noch bis +2 dB.
+     * Vorher hob 127 den Bus um 6 dB über den Grundwert direkt in den Begrenzer – das war die Verzerrung
+     * bei VOLUME 100, unabhängig vom MASTER. */
     float vol = (float)g[KG_VOLUME] / 127.0f; GD.volume = vol * vol * 1.8f;
+    if (g[KG_VOLUME] > 89) { const float v0 = (89.0f / 127.0f) * (89.0f / 127.0f) * 1.8f; GD.volume = v0 + (1.1f - v0) * (float)(g[KG_VOLUME] - 89) / 38.0f; }
     static const float div[5] = {0.25f, 0.33333f, 0.5f, 0.75f, 1.0f};
     GD.rvmix = K_REVERB ? (float)g[KG_RVMIX] / 100.0f : 0.0f;
 #if K_REVERB
