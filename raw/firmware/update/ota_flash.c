@@ -10,7 +10,7 @@ static int chip_known;
 int mc_ota_flash_probe(void)
 {
     uint32_t flags = irq_save();
-    chip_known = FL_FAR(fl_jedec_ram)() == 0x856014u;
+    { uint32_t id = FL_FAR(fl_jedec_ram)(); chip_known = id == 0x856014u || id == 0xB36014u; }   /* beide bekannten 1-MiB-Chips (wie Felucca) */
     irq_restore(flags);
     return chip_known;
 }

@@ -318,7 +318,7 @@ void fm1_cstart(void) {
     fm1_guard_enable(FM1_GUARD_STACK|FM1_GUARD_WRITE|FM1_GUARD_BUS|FM1_GUARD_PC);
     lcd_init(); fm1_input_init(); fm1_adc_init();
     kc1_halt();
-    flash_ok = (uint8_t)(kc1_held && FL_FAR(fl_jedec_ram)() == 0x856014u);
+    { uint32_t id = FL_FAR(fl_jedec_ram)(); flash_ok = (uint8_t)(kc1_held && (id == 0x856014u || id == 0xB36014u)); }
     /* Sicherer Start: OCT- beim Einschalten gedrückt = nur USB/Update, kein Klang, kein zweiter Kern.
      * So lässt sich jede neue Version wieder überspielen, auch wenn der Klang abstürzt. */
     fm1_delay_ms(30);
