@@ -308,7 +308,12 @@ static KC void derive_global(void)
      * Vorher hob 127 den Bus um 6 dB über den Grundwert direkt in den Begrenzer – das war die Verzerrung
      * bei VOLUME 100, unabhängig vom MASTER. */
     float vol = (float)g[KG_VOLUME] / 127.0f; GD.volume = vol * vol * 1.8f;
+#if KASKADE_VOICES_N > 6
+    /* Kaskade Raw: kein VOLUME-Regler mehr (doppelt zu LEVEL und MASTER) – fest auf dem Grundwert */
+    GD.volume = (89.0f / 127.0f) * (89.0f / 127.0f) * 1.8f;
+#else
     if (g[KG_VOLUME] > 89) { const float v0 = (89.0f / 127.0f) * (89.0f / 127.0f) * 1.8f; GD.volume = v0 + (1.1f - v0) * (float)(g[KG_VOLUME] - 89) / 38.0f; }
+#endif
     static const float div[5] = {0.25f, 0.33333f, 0.5f, 0.75f, 1.0f};
     GD.rvmix = K_REVERB ? (float)g[KG_RVMIX] / 100.0f : 0.0f;
 #if K_REVERB
@@ -1107,29 +1112,30 @@ KA void kaskade_render_add(int32_t *output)
 #endif
     /* Lautstärke, DC-Sperre, weiche Begrenzung, Q23 addieren */
     const float scale = k_muted ? 0.0f : 0.7071f * 8388607.0f, vol = GD.volume;   /* +3 dB: ohne Spread fehlte die lautere Ohrseite; Begrenzer davor hält die Spitzen unter 71 % */
-    /* Begrenzer, der den Pegel regelt statt die Welle zu verbiegen: volle Akkorde (12 Stimmen) lagen vorher
-     * mehrere Prozent der Zeit in der weichen Kappung ab 0,85 – hörbar als Verzerrung, je lauter, desto mehr.
-     * Jetzt senkt eine Regelung (schnell runter ~0,1 ms, langsam zurück ~80 ms, beide Seiten gemeinsam) die
-     * Lautstärke über 0,8; die Kappung bleibt nur als Notbremse für die ersten Samples eines Anschlags. */
-    float lg = k_limg;
-    for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
-        float z[2], o[2] = {tl[j], tr[j]};
+    /* Begrenzer, der den Pegel regelt statt die Welle zu verbiegen. Der ganze Block liegt vor: erst seine
+     * Spitze messen, dann die Verstärkung glatt über den Block führen (runter in 16 Samples, zurück ~80 ms).
+     * Die Verstärkung ändert sich so nie im Takt der Welle – keine Verzerrung. Die Kappung ab 0,9 bleibt als
+     * Notbremse. (B9 regelte je Sample nach dem Augenblickswert: das plättete die Wellenspitzen wie vorher.) */
+    float zb[2 * FM1_BLOCK_FRAMES], pk = 0.0f;
+    for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j)
         for (unsigned c = 0; c < 2; ++c) {
-            float y = o[c] - dcx[c] + 0.9995f * dcy[c];
+            float o = c ? tr[j] : tl[j], y = o - dcx[c] + 0.9995f * dcy[c];
             if (y < 1e-20f && y > -1e-20f) y = 0;
-            dcx[c] = o[c]; dcy[c] = y;
-            z[c] = y * vol;
+            dcx[c] = o; dcy[c] = y;
+            float z = y * vol; zb[2 * j + c] = z;
+            float a = z < 0 ? -z : z; if (a > pk) pk = a;
         }
-        float a = z[0] < 0 ? -z[0] : z[0], b = z[1] < 0 ? -z[1] : z[1]; if (b > a) a = b;
-        float gt = a > 0.8f ? 0.8f / a : 1.0f;
-        lg += (gt - lg) * (gt < lg ? 0.5f : 0.00028f);
+    float g0 = k_limg, gt = pk > 0.8f ? 0.8f / pk : 1.0f, g1 = gt < g0 ? gt : g0 + (gt - g0) * 0.036f;
+    for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
+        float g = gt < g0 ? (j < 16 ? g0 + (g1 - g0) * (float)(j + 1) * (1.0f / 16.0f) : g1)
+                          : g0 + (g1 - g0) * (float)(j + 1) * (1.0f / FM1_BLOCK_FRAMES);
         for (unsigned c = 0; c < 2; ++c) {
-            float x = z[c] * lg, ax = x < 0 ? -x : x;
+            float x = zb[2 * j + c] * g, ax = x < 0 ? -x : x;
             if (ax > 0.9f) x = (x < 0 ? -1.0f : 1.0f) * (0.9f + 0.1f * T((ax - 0.9f) / 0.1f));
             output[2 * j + c] += (int32_t)(x * scale);
         }
     }
-    k_limg = lg;
+    k_limg = g1;
 }
 unsigned kaskade_active_mask(void) { return active_mask; }
 /* Nach jedem Audio-Block (aus dem Interrupt, nach dem Rechnen): us = Rechenzeit des ganzen Blocks.

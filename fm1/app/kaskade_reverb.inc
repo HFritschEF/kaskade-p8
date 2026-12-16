@@ -20,7 +20,7 @@ static float rv_mem[RV_TOTAL];   /* ~74 KB */
 struct rv_line { float *b; unsigned n, w; };
 static struct rv_line rv_pre, rv_i[4], rv_a1, rv_d1, rv_a2, rv_d2, rv_a3, rv_d3, rv_a4, rv_d4;
 static float rv_in[RV_HALF], rv_l[RV_HALF], rv_r[RV_HALF], rv_pl, rv_pr;   /* rv_pl/pr: letzter Wert des Blocks davor */
-static float rv_bw, rv_dp1, rv_dp2, rv_hp, rv_lfo, rv_acc;
+static float rv_bw, rv_dp1, rv_dp2, rv_hp, rv_lfo;
 static unsigned rv_ready, rv_tail;
 static volatile float rv_decay, rv_damp, rv_predel;
 

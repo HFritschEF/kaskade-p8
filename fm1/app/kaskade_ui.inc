@@ -22,7 +22,11 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"LFO", {KL_LWAVE, KL_LRATE, KL_LPITCH, KL_LFILT}},
     {"POLY MOD", {KL_LPWM, KL_PMFE, KL_PMO2, KL_PMDEST}},
     {"VOICE", {KL_ANALOG, KL_VEL, KP_G(KG_UDET), KP_G(KG_BEND)}},
+#if KASKADE_VOICES_N > 6
+    {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), 250, 250}},   /* VOLUME entfernt: LEVEL und MASTER reichen */
+#else
     {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_VOLUME), 250}},   /* 250: leer (SPREAD entfernt) */
+#endif
     {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}},
     {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), 252}},   /* 252: Tempo */
 #if KASKADE_VOICES_N > 6

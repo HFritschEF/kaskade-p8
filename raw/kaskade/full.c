@@ -316,9 +316,12 @@ void fm1_alnk0_irq(void)
         for (unsigned i = 0; i < FRAMES * 2; i++) acc[i] = 0;
         fm1_usb_audio_write(acc, FRAMES);
     }
-    /* Q23 wie FM1 Open (B8 hatte 6 dB weniger: änderte an der Verzerrung nichts – sie lag im Signal,
-     * im Begrenzer von Kaskade, nicht in der analogen Ausgangsstufe) */
-    for (unsigned i = 0; i < FRAMES * 2; i++) dma[half * FRAMES * 2 + i] = acc[i];
+    /* Zum Codec höchstens halbe 24-Bit-Aussteuerung, wie MC-1 (16 Bit · 128): darüber verzerrte der Ausgang
+     * hart (die Spitzen von Kaskade lagen bei 71 %). Skaliert um 0,707, dann sicher begrenzt; USB bleibt voll. */
+    for (unsigned i = 0; i < FRAMES * 2; i++) {
+        int32_t v = (int32_t)(((int64_t)acc[i] * 181) >> 8);
+        dma[half * FRAMES * 2 + i] = v > 4194303 ? 4194303 : v < -4194304 ? -4194304 : v;
+    }
     unsigned changed = fm1_audio_free_half() != half;
     fm1_audio_ack_half();
     uint32_t us = (fm1_ticks() - start) / 24u;
