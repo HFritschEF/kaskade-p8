@@ -106,6 +106,7 @@ void fm1_audio_stats_read(struct fm1_audio_stats *st)
 }
 /* in midi_router.c schwach deklariert; das Web-SDK hat sie nicht (null), der pi32-Linker verlangt ein Ziel */
 void groove_midi_panel_reset(void) {}
+void groove_midi_panel_track_reset(unsigned track) { (void)track; }
 static unsigned web_gate;
 void fm1_web_pause(void) { ++web_gate; }
 void fm1_web_resume(void) { if (web_gate) --web_gate; }
