@@ -57,8 +57,8 @@ static int32_t acc[FRAMES*2] __attribute__((aligned(32)));
 static int32_t usb_block[FRAMES*2];
 static volatile uint8_t in_audio;
 static volatile uint32_t milliseconds, deadline_misses;
-static volatile uint32_t render_us, peak_us;
-static volatile uint8_t ovl_req;
+static volatile uint32_t render_us, peak_us, diag_eng, diag_mix;
+static volatile uint8_t miss_hold;   /* Aussetzer durch Flash-Zugriffe/lange Sperren nicht als Überlast zählen */
 static uint8_t flash_ok, irq_ready, audio_on;
 static volatile uint8_t ota_usb_owner;
 static uint32_t ota_poll_tick;
@@ -107,9 +107,15 @@ void fm1_audio_stats_read(struct fm1_audio_stats *st)
 /* in midi_router.c schwach deklariert; das Web-SDK hat sie nicht (null), der pi32-Linker verlangt ein Ziel */
 void groove_midi_panel_reset(void) {}
 void groove_midi_panel_track_reset(unsigned track) { (void)track; }
-static unsigned web_gate;
-void fm1_web_pause(void) { ++web_gate; }
-void fm1_web_resume(void) { if (web_gate) --web_gate; }
+/* Audio-Sperre der Engine (Änderungen am Klangzustand aus der Steuerung): die Audio-Unterbrechung
+ * wartet so lange (der DMA-Puffer hat 2,9 ms Luft), statt einen stummen Block zu spielen */
+static unsigned web_gate; static uint32_t web_gate_icfg, web_gate_t;
+void fm1_web_pause(void) { uint32_t f = fm1_icfg(); fm1_irq_off(); if (web_gate++ == 0) { web_gate_icfg = f; web_gate_t = fm1_ticks(); } }
+void fm1_web_resume(void)
+{
+    if (!web_gate) return;
+    if (--web_gate == 0) { if (fm1_ticks() - web_gate_t > 24000u * 2u) miss_hold = 3; fm1_icfg_set(web_gate_icfg); }   /* lange Sperre: keine Überlast melden */
+}
 
 /* Display: Bänder als DMA, wie das SDK (Puffer wird in place auf Big-Endian gedreht) */
 void fm1_screen_init(void) {}
@@ -186,7 +192,9 @@ int fm1_flash_write(uint32_t off, const void *data, size_t n)
         if (vmap(off, &phys)) return FM1_FLASH_INVALID;
         memcpy(wr_bounce, p, k);
         fm1_wdt_feed();
+        miss_hold = 3;
         if (fl_write(phys, wr_bounce, k)) return FM1_FLASH_IO;
+        miss_hold = 3;
         uint8_t back[256]; uint32_t f = fm1_icfg(); fm1_irq_off(); int rc = FL_FAR(fl_read_ram)(phys, back, k); fm1_icfg_set(f);
         if (rc || memcmp(back, wr_bounce, k)) return FM1_FLASH_NEEDS_ERASE;
         p += k; off += k; n -= k;
@@ -200,7 +208,10 @@ int fm1_flash_erase(uint32_t off)
     if (off & 4095u || vmap(off, &phys)) return FM1_FLASH_INVALID;
     if (!kc1_flash_safe()) return FM1_FLASH_BUSY;
     fm1_wdt_feed();
-    return fl_erase4k(phys, &took) ? FM1_FLASH_IO : 0;
+    miss_hold = 3;
+    int rc = fl_erase4k(phys, &took) ? FM1_FLASH_IO : 0;
+    miss_hold = 3;
+    return rc;
 }
 
 /* MIDI: Ausgänge USB (und TRS-Eingang). Port-Bits wie im SDK (1 << FM1_MIDI_...) */
@@ -292,10 +303,15 @@ void fm1_alnk0_irq(void)
     uint32_t start = fm1_ticks(), half = fm1_audio_free_half();
     in_audio = 1; RING_PUBLISH();
     uac_render_start();
-    if (audio_on && !web_gate) {
+    if (audio_on) {
         while (post_r != post_w) { unsigned r = post_r; fm1_web_midi(post_q[r % PQ].d, post_q[r % PQ].n); RING_PUBLISH(); post_r = r + 1U; }
+        uint32_t t0 = fm1_ticks();
         if (fm1_engine_render(acc, FRAMES) != 0) for (unsigned i = 0; i < FRAMES * 2; i++) acc[i] = 0;
+        uint32_t t1 = fm1_ticks();
         fm1_output_mix(acc);
+        uint32_t t2 = fm1_ticks();
+        if ((t1 - t0) / 24u > diag_eng) diag_eng = (t1 - t0) / 24u;
+        if ((t2 - t1) / 24u > diag_mix) diag_mix = (t2 - t1) / 24u;
     } else {
         for (unsigned i = 0; i < FRAMES * 2; i++) acc[i] = 0;
         fm1_usb_audio_write(acc, FRAMES);
@@ -305,7 +321,7 @@ void fm1_alnk0_irq(void)
     fm1_audio_ack_half();
     uint32_t us = (fm1_ticks() - start) / 24u;
     render_us = us; if (us > peak_us) peak_us = us;
-    if (us >= FRAMES * 1000000u / K_RATE || changed) deadline_misses++;
+    if (us >= FRAMES * 1000000u / K_RATE || changed) { if (miss_hold) --miss_hold; else deadline_misses++; }
     RING_PUBLISH(); in_audio = 0;
 }
 static void audio_pause(void)
@@ -383,6 +399,35 @@ static void midi_in_service(void)
     }
 }
 
+/* Messzeile (HOME + OCT+ 2 s halten: an/aus), unten über der Oberfläche */
+static const uint8_t dfont[16][5] = {
+    {0x3e,0x51,0x49,0x45,0x3e},{0,0x42,0x7f,0x40,0},{0x42,0x61,0x51,0x49,0x46},{0x21,0x41,0x45,0x4b,0x31},
+    {0x18,0x14,0x12,0x7f,0x10},{0x27,0x45,0x45,0x45,0x39},{0x3c,0x4a,0x49,0x49,0x30},{0x01,0x71,0x09,0x05,0x03},
+    {0x36,0x49,0x49,0x49,0x36},{0x06,0x49,0x49,0x29,0x1e},{0x7e,0x11,0x11,0x11,0x7e},{0x7f,0x49,0x49,0x49,0x36},
+    {0x3e,0x41,0x41,0x41,0x22},{0x7f,0x41,0x41,0x22,0x1c},{0x7f,0x49,0x49,0x49,0x41},{0x7f,0x09,0x09,0x09,0x01}};
+static uint16_t diag_px[240 * 8];
+static void diag_line(const char *t)
+{
+    lcd_sync();
+    for (unsigned i = 0; i < 240u * 8u; ++i) diag_px[i] = 0;
+    for (unsigned n = 0; t[n] && n < 40u; ++n) {
+        char c = t[n]; const uint8_t *g = c >= '0' && c <= '9' ? dfont[c - '0'] : c >= 'A' && c <= 'F' ? dfont[c - 'A' + 10] : 0;
+        if (!g) continue;
+        for (unsigned x = 0; x < 5; ++x) for (unsigned y = 0; y < 7; ++y) if (g[x] >> y & 1u) diag_px[y * 240u + n * 6u + x] = 0xe0ff;   /* gelb, schon gedreht */
+    }
+    lcd_blit(0, 232, 240, 8, diag_px); lcd_sync();
+}
+static void diag_num(char **p, uint32_t v) { char b[8]; int n = 0; do { b[n++] = (char)('0' + v % 10u); v /= 10u; } while (v && n < 7); while (n) *(*p)++ = b[--n]; *(*p)++ = ' '; }
+static void diag_draw(void)
+{
+    char t[48], *p = t;
+    diag_num(&p, peak_us); diag_num(&p, diag_eng); diag_num(&p, diag_mix); diag_num(&p, kc1.peak_ticks / 24u);
+    diag_num(&p, deadline_misses % 1000u);
+    for (unsigned k = 0; k < GROOVE_TRACKS; ++k) { unsigned ty = groove_source_type(k); *p++ = (char)(ty < 10 ? '0' + ty : 'F'); }
+    *p = 0;
+    diag_line(t);
+    peak_us = diag_eng = diag_mix = 0; kc1.peak_ticks = 0;
+}
 extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
 extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
 extern uint32_t _c1_start[], _c1_end[], _c1_load[];
@@ -436,5 +481,11 @@ void fm1_cstart(void)
             v = fm1_adc_read(FM1_ADC_BATT); if (v >= 0) battery_value = (uint16_t)v;
         }
         if (now - last_ctl >= 5u) { last_ctl = now; fm1_web_tick(); fm1_web_control(); }
+        {   static uint32_t combo_ms, last_diag; static uint8_t diag_on, combo_done;
+            uint32_t both = (1u << 8) | (1u << 1);   /* HOME + OCT+ */
+            if ((fm1_in.buttons & both) == both) { if (!combo_ms) combo_ms = now | 1u; else if (!combo_done && now - combo_ms >= 2000u) { combo_done = 1; diag_on ^= 1u; } }
+            else combo_ms = combo_done = 0;
+            if (diag_on && now - last_diag >= 1000u) { last_diag = now; diag_draw(); }
+        }
     }
 }
