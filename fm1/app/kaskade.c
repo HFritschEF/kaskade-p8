@@ -438,6 +438,7 @@ static volatile unsigned active_mask;
 enum { FXN = 2048 };
 static float fxl[FXN], fxr[FXN];
 static unsigned fxw;
+static float k_limg = 1.0f;
 static float fxph, fxs, dcx[2], dcy[2], th_hp[2], th_cp[2], th_l1[2], th_l2[2];
 /* Delay: eine Leitung mit halber Abtastrate in 16 Bit (32 KB, bis 0,74 s), dunkles Feedback */
 enum { DN = 16384 };
@@ -1102,17 +1103,29 @@ KA void kaskade_render_add(int32_t *output)
 #endif
     /* Lautstärke, DC-Sperre, weiche Begrenzung, Q23 addieren */
     const float scale = k_muted ? 0.0f : 0.7071f * 8388607.0f, vol = GD.volume;   /* +3 dB: ohne Spread fehlte die lautere Ohrseite; Begrenzer davor hält die Spitzen unter 71 % */
+    /* Begrenzer, der den Pegel regelt statt die Welle zu verbiegen: volle Akkorde (12 Stimmen) lagen vorher
+     * mehrere Prozent der Zeit in der weichen Kappung ab 0,85 – hörbar als Verzerrung, je lauter, desto mehr.
+     * Jetzt senkt eine Regelung (schnell runter ~0,1 ms, langsam zurück ~80 ms, beide Seiten gemeinsam) die
+     * Lautstärke über 0,8; die Kappung bleibt nur als Notbremse für die ersten Samples eines Anschlags. */
+    float lg = k_limg;
     for (unsigned j = 0; j < FM1_BLOCK_FRAMES; ++j) {
-        float o[2] = {tl[j], tr[j]};
+        float z[2], o[2] = {tl[j], tr[j]};
         for (unsigned c = 0; c < 2; ++c) {
             float y = o[c] - dcx[c] + 0.9995f * dcy[c];
             if (y < 1e-20f && y > -1e-20f) y = 0;
             dcx[c] = o[c]; dcy[c] = y;
-            float z = y * vol, az = z < 0 ? -z : z;
-            if (az > 0.85f) z = (z < 0 ? -1.0f : 1.0f) * (0.85f + 0.15f * T((az - 0.85f) / 0.15f));
-            output[2 * j + c] += (int32_t)(z * scale);
+            z[c] = y * vol;
+        }
+        float a = z[0] < 0 ? -z[0] : z[0], b = z[1] < 0 ? -z[1] : z[1]; if (b > a) a = b;
+        float gt = a > 0.8f ? 0.8f / a : 1.0f;
+        lg += (gt - lg) * (gt < lg ? 0.5f : 0.00028f);
+        for (unsigned c = 0; c < 2; ++c) {
+            float x = z[c] * lg, ax = x < 0 ? -x : x;
+            if (ax > 0.9f) x = (x < 0 ? -1.0f : 1.0f) * (0.9f + 0.1f * T((ax - 0.9f) / 0.1f));
+            output[2 * j + c] += (int32_t)(x * scale);
         }
     }
+    k_limg = lg;
 }
 unsigned kaskade_active_mask(void) { return active_mask; }
 /* Nach jedem Audio-Block (aus dem Interrupt, nach dem Rechnen): us = Rechenzeit des ganzen Blocks.
