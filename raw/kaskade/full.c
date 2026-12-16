@@ -306,7 +306,6 @@ void fm1_alnk0_irq(void)
     uint32_t us = (fm1_ticks() - start) / 24u;
     render_us = us; if (us > peak_us) peak_us = us;
     if (us >= FRAMES * 1000000u / K_RATE || changed) deadline_misses++;
-    { static uint8_t hot; hot = us > FRAMES * 900000u / K_RATE ? (uint8_t)(hot + 1u) : 0u; if (hot >= 2u) { ovl_req = 1; hot = 0; } }
     RING_PUBLISH(); in_audio = 0;
 }
 static void audio_pause(void)
@@ -430,7 +429,7 @@ void fm1_cstart(void)
         }
         if (!audio_on) continue;
         midi_in_service();
-        if (ovl_req) { ovl_req = 0; (void)kaskade_overload(); }
+        /* Überlast: wie in FM1 Open meldet fm1_audio_stats_read() die Aussetzer, screen.c gibt dann Stimmen ab */
         if (now - last_adc >= 20u) {
             last_adc = now;
             int v = fm1_adc_read(FM1_ADC_MASTER); if (v >= 0) knob_value = (uint16_t)v;
