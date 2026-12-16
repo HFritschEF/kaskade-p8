@@ -23,7 +23,8 @@ units=[('firmware/crt0.S','crt0',['-Os']),('firmware/hal/fm1_vec.S','vec',['-Os'
        ('kaskade/full.c','full',['-Os',*fpu,'-DMC_DUAL_CORE=1','-DFM1_HOST_TEST','-DKASKADE_VOICES_N=12','-Ikaskade','-Ifirmware/hal','-Ifirmware',f'-I{F}/sdk/include',f'-I{F}/app',f'-I{F}/app/synth','-isystem',f'{F}/sdk/include/libc'])]
 for s in srcs:
     n='app_'+Path(s).stem
-    units.append((s,n,['-O2',*fpu,*appdef,*appinc]))
+    extra=['-Ddouble=float'] if Path(s).stem in ('emu2149','sampledrum') else []   # der FM-1 rechnet nur float
+    units.append((s,n,['-O2',*fpu,*appdef,*appinc,*extra]))
 def comp(u):
     source,name,flags=u
     try: return run('pi32v2/bin/clang',*base,*flags,'-c',source,'-o',f'build/o/{name}.o')
