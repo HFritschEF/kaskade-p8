@@ -156,3 +156,38 @@ int64_t k_divdi3(int64_t n, int64_t d)
 int64_t k_moddi3(int64_t n, int64_t d) __asm__("__moddi3");
 int64_t k_moddi3(int64_t n, int64_t d)
 { uint64_t r; k_udivmod64(n < 0 ? -(uint64_t)n : (uint64_t)n, d < 0 ? -(uint64_t)d : (uint64_t)d, &r); return n < 0 ? -(int64_t)r : (int64_t)r; }
+
+int abs(int x) { return x < 0 ? -x : x; }
+long labs(long x) { return x < 0 ? -x : x; }
+/* weitere Laufzeit-Hilfen, die clang für pi32v2 aufrufen kann (keine compiler-rt dabei) */
+uint64_t k_ashldi3(uint64_t a, int b) __asm__("__ashldi3");
+uint64_t k_ashldi3(uint64_t a, int b)
+{ uint32_t lo = (uint32_t)a, hi = (uint32_t)(a >> 32); if (b & 32) { hi = lo << (b & 31); lo = 0; } else if (b) { hi = hi << b | lo >> (32 - b); lo <<= b; } return (uint64_t)hi << 32 | lo; }
+uint64_t k_lshrdi3(uint64_t a, int b) __asm__("__lshrdi3");
+uint64_t k_lshrdi3(uint64_t a, int b)
+{ uint32_t lo = (uint32_t)a, hi = (uint32_t)(a >> 32); if (b & 32) { lo = hi >> (b & 31); hi = 0; } else if (b) { lo = lo >> b | hi << (32 - b); hi >>= b; } return (uint64_t)hi << 32 | lo; }
+int64_t k_ashrdi3(int64_t a, int b) __asm__("__ashrdi3");
+int64_t k_ashrdi3(int64_t a, int b)
+{ uint32_t lo = (uint32_t)a; int32_t hi = (int32_t)(a >> 32); if (b & 32) { lo = (uint32_t)(hi >> (b & 31)); hi >>= 31; } else if (b) { lo = lo >> b | (uint32_t)hi << (32 - b); hi >>= b; } return (int64_t)((uint64_t)(uint32_t)hi << 32 | lo); }
+int64_t k_fixsfdi(float f) __asm__("__fixsfdi");
+int64_t k_fixsfdi(float f)
+{
+    union { float f; uint32_t u; } v = {f};
+    int e = (int)((v.u >> 23) & 255u) - 127; uint32_t m = (v.u & 0x7fffffu) | 0x800000u;
+    if (e < 0) return 0;
+    if (e > 62) return (v.u >> 31) ? (int64_t)((uint64_t)1 << 63) : (int64_t)(((uint64_t)1 << 63) - 1);
+    uint64_t r = e >= 23 ? (uint64_t)m << (e - 23) : (uint64_t)(m >> (23 - e));
+    return (v.u >> 31) ? -(int64_t)r : (int64_t)r;
+}
+uint64_t k_fixunssfdi(float f) __asm__("__fixunssfdi");
+uint64_t k_fixunssfdi(float f) { return f <= 0.0f ? 0 : f >= 18446744073709551616.0f ? ~(uint64_t)0 : f >= 9223372036854775808.0f ? (uint64_t)k_fixsfdi(f * 0.5f) << 1 : (uint64_t)k_fixsfdi(f); }
+float k_floatundisf(uint64_t a) __asm__("__floatundisf");
+float k_floatundisf(uint64_t a) { return (float)(uint32_t)(a >> 32) * 4294967296.0f + (float)(uint32_t)a; }
+float k_floatdisf(int64_t a) __asm__("__floatdisf");
+float k_floatdisf(int64_t a) { return a < 0 ? -k_floatundisf(-(uint64_t)a) : k_floatundisf((uint64_t)a); }
+int k_clzsi2(uint32_t a) __asm__("__clzsi2");
+int k_clzsi2(uint32_t a) { int n = 0; if (!a) return 32; while (!(a & 0x80000000u)) { a <<= 1; n++; } return n; }
+int k_ctzsi2(uint32_t a) __asm__("__ctzsi2");
+int k_ctzsi2(uint32_t a) { int n = 0; if (!a) return 32; while (!(a & 1u)) { a >>= 1; n++; } return n; }
+int k_popcountsi2(uint32_t a) __asm__("__popcountsi2");
+int k_popcountsi2(uint32_t a) { int n = 0; while (a) { a &= a - 1u; n++; } return n; }
