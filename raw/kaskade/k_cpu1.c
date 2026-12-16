@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Kern-2-Steuerung, eigene Übersetzungseinheit ohne -mcpu=r3/-mfprev1 (wie MC-1) */
 #include <stdint.h>
-static inline uint32_t fm1_icfg(void) { uint32_t v; __asm__ volatile("%0 = icfg" : "=r"(v)); return v; }
-static inline void fm1_icfg_set(uint32_t v) { __asm__ volatile("icfg = %0" ::"r"(v) : "memory"); }
-static inline void fm1_irq_off(void) { __asm__ volatile("cli" ::: "memory"); }
+#define fm1_fault_c kc1_unused_fault_c   /* der echte Fehler-Handler ist in app.c */
 #include "fm1_time.h"
 #include "fm1_guard.h"
+static void fm1_fault(const fm1_crash_t *c) { (void)c; }
 #define KC1_IMPL
 #include "k_cpu1.h"
