@@ -1,0 +1,43 @@
+name: Kaskade Raw (2 Kerne)
+on:
+  push:
+    paths: ['raw/**', 'fm1/app/kaskade*', '.github/workflows/raw-firmware.yml']
+  workflow_dispatch:
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: raw
+    steps:
+      - uses: actions/checkout@v4
+      - name: JieLi-Compiler (offiziell, Prüfsumme)
+        run: |
+          curl --fail --location --retry 3 https://jl-update.oss-cn-shenzhen.aliyuncs.com/jieli-linux-toolchains-20260730.1.tar.xz -o /tmp/jieli.tar.xz
+          echo 'a1545cddbc451a06bac43eb5cd96d831470c42a97c5c0b1f98879a20fc7647bd  /tmp/jieli.tar.xz' | sha256sum -c -
+          mkdir -p /tmp/tc && tar -xJf /tmp/jieli.tar.xz -C /tmp/tc
+      - name: Firmware bauen
+        env:
+          JIELI_TOOLCHAIN: /tmp/tc/jieli-linux-toolchains-20260730.1
+        run: make target
+      - name: Paket (.fwsc) bauen und Lader simulieren
+        env:
+          JIELI_TOOLCHAIN: /tmp/tc/jieli-linux-toolchains-20260730.1
+          AC79_SDK: /tmp/sdk
+        run: |
+          git clone --depth 1 --single-branch --branch AC79NN_SDK_V1.2.1_2023-12-13 --filter=blob:none --sparse https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git /tmp/sdk
+          git -C /tmp/sdk sparse-checkout set cpu/wl82/tools
+          test "$(git -C /tmp/sdk rev-parse HEAD)" = d179b4484759423312073f5fbb232501aa491047
+          python3 tools/build_package.py
+          cc -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all tests/ldr_test.c -o build/ldr-test
+          build/ldr-test build/previous-test-only.fwsc build/mc-1-EXPERIMENTAL.fwsc
+          cc -O1 -g -std=c11 -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all tests/ota_test.c -o build/test-ota-sanitized
+          build/test-ota-sanitized build/mc-1-EXPERIMENTAL.fwsc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Kaskade-Raw-NICHT-INSTALLIEREN
+          path: |
+            raw/build/*.fwsc
+            raw/build/*.json
+            raw/build/mc-1.symbols

@@ -1,0 +1,1 @@
+MC-1 base: dspaudio/mc-1 @ 10a2240d7f3c63e3ed551774a8e17fb24ed002b8 (GPL-3.0-only)
