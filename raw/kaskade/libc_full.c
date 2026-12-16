@@ -136,3 +136,23 @@ uint32_t k_fadd4(volatile uint32_t *q, uint32_t v)
     __asm__ volatile("icfg = %0" ::"r"(f) : "memory");
     return o;
 }
+
+/* 64-Bit-Division (nur Steuerung, nicht im Audio): Schieben und Abziehen */
+static uint64_t k_udivmod64(uint64_t n, uint64_t d, uint64_t *rem)
+{
+    if (!d) { if (rem) *rem = n; return ~(uint64_t)0; }
+    uint64_t q = 0, r = 0;
+    for (int i = 63; i >= 0; --i) { r = r << 1 | ((n >> i) & 1u); if (r >= d) { r -= d; q |= (uint64_t)1 << i; } }
+    if (rem) *rem = r;
+    return q;
+}
+uint64_t k_udivdi3(uint64_t n, uint64_t d) __asm__("__udivdi3");
+uint64_t k_udivdi3(uint64_t n, uint64_t d) { return k_udivmod64(n, d, 0); }
+uint64_t k_umoddi3(uint64_t n, uint64_t d) __asm__("__umoddi3");
+uint64_t k_umoddi3(uint64_t n, uint64_t d) { uint64_t r; k_udivmod64(n, d, &r); return r; }
+int64_t k_divdi3(int64_t n, int64_t d) __asm__("__divdi3");
+int64_t k_divdi3(int64_t n, int64_t d)
+{ int neg = (n < 0) != (d < 0); uint64_t q = k_udivmod64(n < 0 ? -(uint64_t)n : (uint64_t)n, d < 0 ? -(uint64_t)d : (uint64_t)d, 0); return neg ? -(int64_t)q : (int64_t)q; }
+int64_t k_moddi3(int64_t n, int64_t d) __asm__("__moddi3");
+int64_t k_moddi3(int64_t n, int64_t d)
+{ uint64_t r; k_udivmod64(n < 0 ? -(uint64_t)n : (uint64_t)n, d < 0 ? -(uint64_t)d : (uint64_t)d, &r); return n < 0 ? -(int64_t)r : (int64_t)r; }
