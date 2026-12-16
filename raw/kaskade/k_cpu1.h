@@ -65,11 +65,16 @@ static void (*volatile kc1_job_fn)(uint32_t)=kc1_work;
 /* Kern 1: Leerlauf im RAM, die Arbeit selbst läuft aus dem Flash.
  * done wird erst geschrieben, wenn jeder Flash-Aufruf zurück ist. */
 void __attribute__((section(".c1_text"),noreturn,used)) mc_c1_main(void) {
+#ifdef KC1_EMU_X0X
     uint32_t lo=(uint32_t)(uintptr_t)_mc_c1_ustack+256u,hi=(uint32_t)(uintptr_t)_mc_c1_sstack+512u-1u;
     *(volatile uint32_t *)0x1eef2d8u=hi;*(volatile uint32_t *)0x1eef2dcu=lo;
     *(volatile uint32_t *)0x1eef2e0u=hi;*(volatile uint32_t *)0x1eef2e4u=lo;
-    /* Div-0-Falle aus (der Compiler zieht float-Divisionen vor ihre Prüfung), Stapelgrenze an */
     *(volatile uint32_t *)0x1eef2d0u=(*(volatile uint32_t *)0x1eef2d0u&~((1u<<2)|(0x1fu<<16)))|(1u<<3);
+#else
+    /* A7: wie MC-1 nichts an den Wächtern von Kern 2 ändern, nur die Div-0-Falle aus
+     * (der Compiler zieht float-Divisionen vor ihre Prüfung) */
+    *(volatile uint32_t *)0x1eef2d0u&=~(1u<<2);
+#endif
     k_rel(&kc1.alive,kc1_test_fn());
     kc1.stage=1;
     for(uint32_t loops=0;;loops++) {
