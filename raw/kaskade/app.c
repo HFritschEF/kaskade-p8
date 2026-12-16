@@ -70,6 +70,7 @@ static uint32_t ota_poll_tick;
 static volatile uint32_t ota_step;
 static volatile int32_t ota_result_code;
 static const char *message;
+static uint8_t sup_before, sup_after;   /* Versorgungsstufen VDC14/SYSVDD vor und nach dem Anheben */
 #define FELUCCA_CDC 0
 #define FELUCCA_OTA 1
 #define FELUCCA_OTA_DRYRUN 0
@@ -326,7 +327,6 @@ static void enc_turn(unsigned e, int d) {
     else kaskade_layer_edit(-1, p, d);
 }
 
-static uint8_t sup_before, sup_after;
 static void k_supply_raise(void) {
     uint32_t v = fm1_p33_read(0x06u) & 7u;
     while (v < 7u) { v++; fm1_p33_write(0x06u, (uint8_t)((fm1_p33_read(0x06u) & ~7u) | v)); fm1_delay_us(100); }
