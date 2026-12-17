@@ -316,10 +316,12 @@ void fm1_alnk0_irq(void)
         for (unsigned i = 0; i < FRAMES * 2; i++) acc[i] = 0;
         fm1_usb_audio_write(acc, FRAMES);
     }
-    /* Zum Codec höchstens halbe 24-Bit-Aussteuerung, wie MC-1 (16 Bit · 128): darüber verzerrte der Ausgang
-     * hart (die Spitzen von Kaskade lagen bei 71 %). Skaliert um 0,707, dann sicher begrenzt; USB bleibt voll. */
+    /* Zum Codec mit demselben Pegel wie die FMini-1 (audio.c: Q15 << 7 = -6 dBFS Decke, davor ihr Master-
+     * Begrenzer bei 18000/32767): Dauerpegel höchstens ~0,25 der 24-Bit-Aussteuerung. Lauter verzerrte der
+     * Kopfhörerausgang (der Lautsprecher-Verstärker nicht). Faktor 113/256: Kaskades Begrenzer (0,8 · 0,707)
+     * landet bei 0,25; die Notbremse höchstens bei 0,31. USB bleibt voll. */
     for (unsigned i = 0; i < FRAMES * 2; i++) {
-        int32_t v = (int32_t)(((int64_t)acc[i] * 181) >> 8);
+        int32_t v = (int32_t)(((int64_t)acc[i] * 113) >> 8);
         dma[half * FRAMES * 2 + i] = v > 4194303 ? 4194303 : v < -4194304 ? -4194304 : v;
     }
     unsigned changed = fm1_audio_free_half() != half;
