@@ -316,12 +316,9 @@ void fm1_alnk0_irq(void)
         for (unsigned i = 0; i < FRAMES * 2; i++) acc[i] = 0;
         fm1_usb_audio_write(acc, FRAMES);
     }
-    /* Zum Codec mit demselben Pegel wie die FMini-1 (audio.c: Q15 << 7 = -6 dBFS Decke, davor ihr Master-
-     * Begrenzer bei 18000/32767): Dauerpegel höchstens ~0,25 der 24-Bit-Aussteuerung. Lauter verzerrte der
-     * Kopfhörerausgang (der Lautsprecher-Verstärker nicht). Faktor 113/256: Kaskades Begrenzer (0,8 · 0,707)
-     * landet bei 0,25; die Notbremse höchstens bei 0,31. USB bleibt voll. */
+    /* Zum Codec höchstens halbe 24-Bit-Aussteuerung wie MC-1 und FMini-1 (Q15 << 7); USB bleibt voll */
     for (unsigned i = 0; i < FRAMES * 2; i++) {
-        int32_t v = (int32_t)(((int64_t)acc[i] * 113) >> 8);
+        int32_t v = (int32_t)(((int64_t)acc[i] * 181) >> 8);   /* B13 hatte 113: der Pegel war es nicht */
         dma[half * FRAMES * 2 + i] = v > 4194303 ? 4194303 : v < -4194304 ? -4194304 : v;
     }
     unsigned changed = fm1_audio_free_half() != half;
@@ -451,7 +448,10 @@ void fm1_cstart(void)
     fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK|FM1_GUARD_WRITE|FM1_GUARD_BUS|FM1_GUARD_PC);
     lcd_init(); fm1_input_init(); fm1_adc_init();
-    k_supply_raise();                                     /* Versorgung wie V15 (siehe app.c) */
+    /* Keine Spannungsanhebung mehr (B14): FMini-1 und MC-1 laufen mit zwei Kernen auf den Startwerten, und
+     * der zweite Kern lief hier erst durch -DMC_DUAL_CORE=1, nicht durch die Anhebung. Mit angehobener
+     * Versorgung klang der Kopfhörerausgang auch leise verzerrt, die FMini-1 nicht. */
+    (void)k_supply_raise;
     kc1_halt();
     { uint32_t id = FL_FAR(fl_jedec_ram)(); flash_ok = (uint8_t)(kc1_held && (id == 0x856014u || id == 0xB36014u)); }
     /* Sicherer Start: OCT- beim Einschalten gedrückt = nur USB/Update */
