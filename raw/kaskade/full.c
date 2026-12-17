@@ -283,13 +283,34 @@ static int k_core2_wait(void) { return kc1_wait(); }
 
 extern void isr_alnk0(void), isr_timer5(void);
 enum { OL_LA = 32 };
-static float ol_d[OL_LA][2], ol_g = 1.0f;
-static unsigned ol_w;
+static float ol_d[OL_LA][2], ol_g = 1.0f, om_d[OL_LA][2], om_g = 1.0f, ap_x[2], ap_y[2];
+static unsigned ol_w, om_w;
+/* Test B17 (HOME + OCT- 2 s: 0 → 1 → 2 → 0): Kopfhörer verzerren bei Mono-Klängen (links = rechts).
+ *  0: wie B16;  1: Kanäle leicht entkoppelt (je ein Allpass mit anderem Wert, kein Pegel- oder Klangunterschied
+ *  hörbar, aber die Spitzen fallen nicht mehr zusammen);  2: der Mono-Anteil (L+R)/2 wird auf 0,15 begrenzt,
+ *  die Breite (L−R)/2 bleibt. Danach immer der Spitzenbegrenzer auf 0,3. */
+static volatile uint32_t out_mode;
 static void out_limit(const int32_t *in, int32_t *out)
 {
-    const float C = 0.30f * 8388607.0f, cap = 0.33f * 8388607.0f;
+    const float C = 0.30f * 8388607.0f, cap = 0.33f * 8388607.0f, CM = 0.15f * 8388607.0f;
+    const uint32_t mode = out_mode;
     for (unsigned i = 0; i < FRAMES; i++) {
         float l = (float)in[2 * i], r = (float)in[2 * i + 1];
+        if (mode == 1) {
+            static const float a[2] = {0.42f, -0.31f};
+            float x[2] = {l, r};
+            for (unsigned c = 0; c < 2; c++) { float y = -a[c] * x[c] + ap_x[c] + a[c] * ap_y[c]; ap_x[c] = x[c]; ap_y[c] = y; x[c] = y; }
+            l = x[0]; r = x[1];
+        } else if (mode == 2) {
+            om_d[om_w][0] = 0.5f * (l + r); om_d[om_w][1] = 0.5f * (l - r);
+            if (++om_w >= OL_LA) om_w = 0;
+            float pk = 0.0f;
+            for (unsigned k = 0; k < OL_LA; k++) { float m = om_d[k][0] < 0 ? -om_d[k][0] : om_d[k][0]; if (m > pk) pk = m; }
+            float gt = pk > CM ? CM / pk : 1.0f;
+            om_g += (gt - om_g) * (gt < om_g ? 0.25f : 0.00025f);
+            float m = om_d[om_w][0] * om_g, sd = om_d[om_w][1];
+            l = m + sd; r = m - sd;
+        }
         ol_d[ol_w][0] = l; ol_d[ol_w][1] = r;
         if (++ol_w >= OL_LA) ol_w = 0;
         float pk = 0.0f;   /* Spitze der kommenden 32 Samples (das älteste geht jetzt raus) */
@@ -516,6 +537,16 @@ void fm1_cstart(void)
             uint32_t both = (1u << 8) | (1u << 1);   /* HOME + OCT+ */
             if ((fm1_in.buttons & both) == both) { if (!combo_ms) combo_ms = now | 1u; else if (!combo_done && now - combo_ms >= 2000u) { combo_done = 1; diag_on ^= 1u; } }
             else combo_ms = combo_done = 0;
+            /* Test B17: HOME + OCT- 2 s schaltet den Ausgangsmodus 0/1/2 weiter; die Nummer steht unten */
+            static uint32_t om_ms; static uint8_t om_done;
+            uint32_t both2 = (1u << 8) | (1u << 0);
+            if ((fm1_in.buttons & both2) == both2) {
+                if (!om_ms) om_ms = now | 1u;
+                else if (!om_done && now - om_ms >= 2000u) {
+                    om_done = 1; out_mode = (out_mode + 1u) % 3u;
+                    char t[8] = {'A', ' ', (char)('0' + out_mode), 0}; diag_line(t);
+                }
+            } else om_ms = om_done = 0;
             if (diag_on && now - last_diag >= 1000u) { last_diag = now; diag_draw(); }
         }
     }
