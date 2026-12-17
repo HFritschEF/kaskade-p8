@@ -112,6 +112,8 @@ int kaskade_factory_reset(int layer);
 unsigned kaskade_overload(void);
 /* Kaskade Raw: Rechenzeit des letzten Audio-Blocks melden (aus dem Interrupt); aktuelle Stimmen-Obergrenze */
 void kaskade_cpu_report(unsigned us, unsigned budget);
+/* Kaskade Raw: aktuellen Klang nach Änderungen sichern (Hauptschleife, ms); beim Start zurückgeholt */
+void kaskade_autosave_tick(uint32_t now_ms);
 unsigned kaskade_voice_limit(void);
 unsigned kaskade_voice_count(unsigned g);   /* Wert von KG_MVOICES -> Stimmen */
 /* Anzeige: Wert v von Parameter p (< 64 Ebene, >= 64 global) als Text, gibt die Einheit zurück */

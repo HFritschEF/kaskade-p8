@@ -486,7 +486,7 @@ void fm1_cstart(void)
             int v = fm1_adc_read(FM1_ADC_MASTER); if (v >= 0) knob_value = (uint16_t)v;
             v = fm1_adc_read(FM1_ADC_BATT); if (v >= 0) battery_value = (uint16_t)v;
         }
-        if (now - last_ctl >= 5u) { last_ctl = now; fm1_web_tick(); fm1_web_control(); }
+        if (now - last_ctl >= 5u) { last_ctl = now; fm1_web_tick(); kaskade_autosave_tick(now); fm1_web_control(); }
         {   static uint32_t combo_ms, last_diag; static uint8_t diag_on, combo_done;
             uint32_t both = (1u << 8) | (1u << 1);   /* HOME + OCT+ */
             if ((fm1_in.buttons & both) == both) { if (!combo_ms) combo_ms = now | 1u; else if (!combo_done && now - combo_ms >= 2000u) { combo_done = 1; diag_on ^= 1u; } }

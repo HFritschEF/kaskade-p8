@@ -1195,8 +1195,10 @@ static KC void defaults(struct kaskade_patch *p)
     memcpy(p->name, "INIT        ", 12);
     p->arp_len = 8; p->arp_steps = 0xff;
 }
+static KC void as_reset(void);
 KC void kaskade_init(void)
 {
+    as_reset();
     memset(V, 0, sizeof V);
     rng = 0x9e3779b9U; last_note = 60;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
@@ -1584,6 +1586,57 @@ KC int kaskade_factory_reset(int layer)
     if (!r) kaskade_preset_load((unsigned)i, layer);
     return r;
 }
+#if KASKADE_VOICES_N > 6 && !defined(KASKADE_NORMALIZE)
+/* Letzter Zustand (Kaskade Raw): der ganze aktuelle Klang wird ein paar Sekunden nach der letzten Änderung
+ * gesichert und beim Einschalten wiederhergestellt. Eigener Sektor (der vierte DX7-Bank-Sektor, im Synth-
+ * Modus unbenutzt), fortlaufend beschrieben: 13 Einträge je Sektor, erst dann wird gelöscht – schont den Flash. */
+#define AS_ADDR (GROOVE_LIBRARY_OFFSET + 3U * FM1_FLASH_SECTOR_BYTES)
+struct as_rec { uint32_t magic, seq; struct kaskade_patch patch; uint32_t crc; };
+enum { AS_MAGIC = 0x5341534bU, AS_SZ = sizeof(struct as_rec), AS_N = FM1_FLASH_SECTOR_BYTES / AS_SZ };
+static struct kaskade_patch as_saved;
+static uint32_t as_seq, as_changed, as_written;
+static unsigned as_next, as_ok, as_dirty, as_tried;
+static int as_valid(const struct as_rec *r) { return r->magic == AS_MAGIC && r->crc == ~groove_crc32(~0U, r, offsetof(struct as_rec, crc)); }
+static KC void as_restore(void)
+{
+    if (fm1_flash_size() < GROOVE_FLASH_BYTES) return;
+    struct as_rec r, best; unsigned found = 0; as_next = AS_N;
+    for (unsigned i = 0; i < AS_N; ++i) {
+        if (fm1_flash_read(AS_ADDR + i * AS_SZ, &r, sizeof r)) return;
+        if (as_valid(&r)) { if (!found || r.seq > best.seq) { best = r; found = 1; } }
+        else if (r.magic == 0xffffffffU && as_next == AS_N) as_next = i;
+    }
+    as_ok = 1;
+    if (found) { as_seq = best.seq; kaskade_patch_set(&best.patch); }
+    as_saved = patch;
+}
+static KC void as_reset(void) { as_tried = as_ok = as_dirty = 0; }
+KC void kaskade_autosave_tick(uint32_t now)
+{
+    /* erst in der Hauptschleife, wenn das Laden von Projekt und Einstellungen beim Start vorbei ist */
+    if (!as_tried) { as_tried = 1; as_restore(); return; }
+    if (!as_ok) return;
+    if (memcmp(&patch, &as_saved, sizeof patch)) {
+        if (!as_dirty) as_dirty = 1;
+        as_changed = now; as_saved = patch;
+        return;
+    }
+    /* 3 s nach der letzten Änderung; möglichst in einer Spielpause (Schreiben hält das Audio kurz an),
+     * spätestens nach 60 s */
+    if (!as_dirty || now - as_changed < 3000U || now - as_written < 3000U) return;
+    if (active_mask && now - as_changed < 60000U) return;
+    struct as_rec r; memset(&r, 0xff, sizeof r);
+    r.magic = AS_MAGIC; r.seq = ++as_seq; r.patch = patch;
+    r.crc = ~groove_crc32(~0U, &r, offsetof(struct as_rec, crc));
+    if (as_next >= AS_N) { if (fm1_flash_erase(AS_ADDR)) return; as_next = 0; }
+    if (!fm1_flash_write(AS_ADDR + as_next * AS_SZ, &r, sizeof r)) { ++as_next; as_dirty = 0; }
+    else as_next = AS_N;   /* Fehler: beim nächsten Mal Sektor neu */
+    as_written = now;
+}
+#else
+static KC void as_reset(void) {}
+KC void kaskade_autosave_tick(uint32_t now) { (void)now; }
+#endif
 /* Eigene Klänge: Plätze hinter den Projekten (dritter Flash-Sektor) */
 #if KASKADE_USER_SLOTS
 KC int kaskade_user_store(unsigned n) { return kaskade_store(GROOVE_PROJECT_SLOTS + n); }
