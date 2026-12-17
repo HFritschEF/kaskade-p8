@@ -317,11 +317,11 @@ void fm1_alnk0_irq(void)
         for (unsigned i = 0; i < FRAMES * 2; i++) acc[i] = 0;
         fm1_usb_audio_write(acc, FRAMES);
     }
-    /* Zum Codec höchstens halbe 24-Bit-Aussteuerung wie MC-1 und FMini-1 (Q15 << 7); USB bleibt voll */
-    for (unsigned i = 0; i < FRAMES * 2; i++) {
-        int32_t v = (int32_t)(((int64_t)acc[i] * 181) >> 8);   /* B13 hatte 113: der Pegel war es nicht */
-        dma[half * FRAMES * 2 + i] = v > 4194303 ? 4194303 : v < -4194304 ? -4194304 : v;
-    }
+    /* Ausgangsbegrenzer HINTER dem Master (B16): Der Kopfhörerverstärker des FM-1 verzerrt schon ab etwa 0,3
+     * der 24-Bit-Aussteuerung (die FMini-1 hält ihren Dauerpegel bei ~0,25), der Lautsprecher-Verstärker nicht.
+     * Verzerrt haben deshalb Klänge mit hohen Spitzen (Plucks, Keys, Arps), kaum Flächen. Statt alles leiser zu
+     * machen: Spitzen über 0,3 mit 32 Samples (0,7 ms) Vorschau sauber abregeln, der Rest bleibt laut. */
+    out_limit(acc, &dma[half * FRAMES * 2]);
     unsigned changed = fm1_audio_free_half() != half;
     fm1_audio_ack_half();
     uint32_t us = (fm1_ticks() - start) / 24u;
@@ -375,6 +375,28 @@ static void fm1_fault(const fm1_crash_t *crash)
     kc1_halt();
     if (!kc1_held) { fm1_audio_stop(); return; }
     (void)crash; fm1_audio_stop(); fm1_guard_unlock_top(); fm1_enter_uboot();
+}
+enum { OL_LA = 32 };
+static float ol_d[OL_LA][2], ol_g = 1.0f;
+static unsigned ol_w;
+static void out_limit(const int32_t *in, int32_t *out)
+{
+    const float C = 0.30f * 8388607.0f, cap = 0.33f * 8388607.0f;
+    for (unsigned i = 0; i < FRAMES; i++) {
+        float l = (float)in[2 * i], r = (float)in[2 * i + 1];
+        ol_d[ol_w][0] = l; ol_d[ol_w][1] = r;
+        if (++ol_w >= OL_LA) ol_w = 0;
+        float pk = 0.0f;   /* Spitze der kommenden 32 Samples (das älteste geht jetzt raus) */
+        for (unsigned k = 0; k < OL_LA; k++) {
+            float a = ol_d[k][0] < 0 ? -ol_d[k][0] : ol_d[k][0], b = ol_d[k][1] < 0 ? -ol_d[k][1] : ol_d[k][1];
+            if (a > pk) pk = a; if (b > pk) pk = b;
+        }
+        float gt = pk > C ? C / pk : 1.0f;
+        ol_g += (gt - ol_g) * (gt < ol_g ? 0.25f : 0.00025f);   /* in der Vorschau sicher unten, ~90 ms zurück */
+        float ol = ol_d[ol_w][0] * ol_g, or_ = ol_d[ol_w][1] * ol_g;
+        out[2 * i] = (int32_t)(ol > cap ? cap : ol < -cap ? -cap : ol);
+        out[2 * i + 1] = (int32_t)(or_ > cap ? cap : or_ < -cap ? -cap : or_);
+    }
 }
 static void k_supply_raise(void)
 {
