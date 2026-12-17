@@ -1586,7 +1586,7 @@ KC int kaskade_factory_reset(int layer)
     if (!r) kaskade_preset_load((unsigned)i, layer);
     return r;
 }
-#if KASKADE_VOICES_N > 6 && !defined(KASKADE_NORMALIZE)
+#if KASKADE_VOICES_N > 6 && !defined(KASKADE_NORMALIZE) && !defined(KASKADE_RAW)   /* nicht in der Mess-App (Phase A) */
 /* Letzter Zustand (Kaskade Raw): der ganze aktuelle Klang wird ein paar Sekunden nach der letzten Änderung
  * gesichert und beim Einschalten wiederhergestellt. Eigener Sektor (der vierte DX7-Bank-Sektor, im Synth-
  * Modus unbenutzt), fortlaufend beschrieben: 13 Einträge je Sektor, erst dann wird gelöscht – schont den Flash. */
