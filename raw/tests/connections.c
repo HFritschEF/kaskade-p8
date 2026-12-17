@@ -70,7 +70,7 @@ static void test_descriptors(void)
     total = le16(c + 2);
     n = cl;
     check("device descriptor: 18 bytes, type 1, EP0 64", dl == 18 && dv[0] == 18 && dv[1] == 1 && dv[7] == 64);
-    check("bcdDevice: 44.1 kHz audio app", dv[12] == 0x10u && dv[13] == 3);
+    check("bcdDevice: 44.1 kHz audio app, AS first (3.18)", dv[12] == 0x18u && dv[13] == 3);
     check("device class 0 (per interface)", dv[4] == 0);
     check("configuration: type 2, wTotalLength = the bytes sent", c[1] == 2 && total == n);
 
@@ -174,7 +174,11 @@ static void test_descriptors(void)
     check("no CDC classes or IADs", iad_n == 0 &&
           if_class[0] == 1 && if_class[1] == 1 && if_class[2] == 1);
     {
+        #ifdef KASKADE_USB_NAME
+        static const char *names[] = {"M-VAVE", "Kaskade FM-1"};
+#else
         static const char *names[] = {"M-VAVE", "MC-1 / M-VAVE FM-1"};
+#endif
         int names_ok = 1;
         for (i = 0; i < 2; i++) {
             const uint8_t *s;
