@@ -51,15 +51,15 @@ jobs:
           mkdir -p /tmp/keep && cp build/*.fwsc /tmp/keep/
           sed -e 's/^import build_kaskade as target$/import build_full as target/' tools/build_kaskade_package.py > tools/build_full_package.py
           python3 tools/build_full_package.py
-          cp build/mc-1-EXPERIMENTAL.fwsc /tmp/keep/Kaskade-Raw-B11.fwsc
+          cp build/mc-1-EXPERIMENTAL.fwsc /tmp/keep/Kaskade-Raw-B12.fwsc
           cp /tmp/keep/*.fwsc build/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Kaskade-Raw-B11
+          name: Kaskade-Raw-B12
           path: |
             raw/build/Kaskade-Raw-A12.fwsc
             raw/build/MC-1-Test-2Kerne.fwsc
-            raw/build/Kaskade-Raw-B11.fwsc
+            raw/build/Kaskade-Raw-B12.fwsc
             raw/build/*.json
             raw/build/kaskade.symbols

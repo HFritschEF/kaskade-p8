@@ -1483,10 +1483,15 @@ static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
 /* Plätze: 0–15 Projekte, 16–21 eigene Klänge, ab 24 überschriebene Werk-Presets
  * (eigene Sektoren ab GROOVE_KASKADE_FACTORY_OFFSET im abgeschalteten Sample-Bereich). */
 enum { KS_FACTORY0 = 3 * KS_PER_SECTOR, KS_SLOTS = KS_FACTORY0 + KP_COUNT };
-_Static_assert(KP_COUNT <= 17 * KS_PER_SECTOR, "kaskade factory copies");
+/* Werk-Presets über 136 (Juno, B12): ihre Kopien im dritten DX7-Bank-Sektor (im Synth-Modus unbenutzt) */
+_Static_assert(KP_COUNT <= 18 * KS_PER_SECTOR, "kaskade factory copies");
 static uint32_t ks_addr(unsigned slot)
 {
-    if (slot >= KS_FACTORY0) { slot -= KS_FACTORY0; return GROOVE_KASKADE_FACTORY_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES; }
+    if (slot >= KS_FACTORY0) {
+        slot -= KS_FACTORY0;
+        if (slot >= 17 * KS_PER_SECTOR) return GROOVE_LIBRARY_OFFSET + 2U * FM1_FLASH_SECTOR_BYTES;
+        return GROOVE_KASKADE_FACTORY_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES;
+    }
     return GROOVE_KASKADE_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES;
 }
 /* p = 0: Platz löschen */

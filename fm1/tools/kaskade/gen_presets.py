@@ -70,7 +70,7 @@ KEEP = os.environ.get('KASKADE_KEEP') or open(os.path.join(here, 'keep.txt')).re
 # Zeilen „KATEGORIE: Name, Name, …“ oder „KATEGORIE=Anzahl“
 quota, chosen = {}, {}
 if KEEP.strip().upper() == 'ALL':
-    KEEP = '\n'.join('%s=999' % c for c, _ in L.LIBRARY)
+    KEEP = '\n'.join('%s=999' % c for c, _ in L.LIBRARY + [('Juno', 0)])
 for line in KEEP.splitlines():
     if ':' in line:
         c, n = line.split(':', 1); chosen[c.strip().upper()] = [x.strip() for x in n.split(',') if x.strip()]
@@ -86,7 +86,8 @@ def defs(table):
 LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
 assert len(LDEF) == 43 and len(GDEF) == 16, (len(LDEF), len(GDEF))
 cats, pres, names, full, fullidx = [], [], set(), 0, []
-for cname, plist in L.LIBRARY:
+from juno import JUNO
+for cname, plist in L.LIBRARY + [JUNO]:   # Juno: nur FM-1 (B12)
     base = full; full += len(plist)
     named = {nm: i for i, (nm, _) in enumerate(plist)}
     if cname.upper() in chosen:
@@ -102,7 +103,9 @@ for cname, plist in L.LIBRARY:
         names.add(s)
         v = {**v, **{k: x for k, x in VOICING.get(nm, {}).items() if k != 'o3'}}
         lv = layer(v, cname, nm); lv[38] = cl(lv[38] + 2 * trim.get(str(base + k0), 0), 0, 84)   # 38 = LEVEL
-        pres.append((s, glob(v), lv)); fullidx.append(base + k0)
+        gv = glob(v)
+        if 'fm_dly' in v: gv[11:14] = list(v['fm_dly'])
+        pres.append((s, gv, lv)); fullidx.append(base + k0)
 
 # Kompakt: je Preset nur die Abweichungen von den Grundwerten aus kaskade.c
 # (Programmspeicher des FM-1 ist knapp). Paare (Parameter, Wert), 0xff = Ende;
