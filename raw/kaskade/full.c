@@ -282,6 +282,28 @@ static int k_core2_go(void (*fn)(uint32_t), uint32_t arg) { return kc1_submit(fn
 static int k_core2_wait(void) { return kc1_wait(); }
 
 extern void isr_alnk0(void), isr_timer5(void);
+enum { OL_LA = 32 };
+static float ol_d[OL_LA][2], ol_g = 1.0f;
+static unsigned ol_w;
+static void out_limit(const int32_t *in, int32_t *out)
+{
+    const float C = 0.30f * 8388607.0f, cap = 0.33f * 8388607.0f;
+    for (unsigned i = 0; i < FRAMES; i++) {
+        float l = (float)in[2 * i], r = (float)in[2 * i + 1];
+        ol_d[ol_w][0] = l; ol_d[ol_w][1] = r;
+        if (++ol_w >= OL_LA) ol_w = 0;
+        float pk = 0.0f;   /* Spitze der kommenden 32 Samples (das älteste geht jetzt raus) */
+        for (unsigned k = 0; k < OL_LA; k++) {
+            float a = ol_d[k][0] < 0 ? -ol_d[k][0] : ol_d[k][0], b = ol_d[k][1] < 0 ? -ol_d[k][1] : ol_d[k][1];
+            if (a > pk) pk = a; if (b > pk) pk = b;
+        }
+        float gt = pk > C ? C / pk : 1.0f;
+        ol_g += (gt - ol_g) * (gt < ol_g ? 0.25f : 0.00025f);   /* in der Vorschau sicher unten, ~90 ms zurück */
+        float ol = ol_d[ol_w][0] * ol_g, or_ = ol_d[ol_w][1] * ol_g;
+        out[2 * i] = (int32_t)(ol > cap ? cap : ol < -cap ? -cap : ol);
+        out[2 * i + 1] = (int32_t)(or_ > cap ? cap : or_ < -cap ? -cap : or_);
+    }
+}
 void fm1_timer5_irq(void)
 {
     static uint32_t last, accum, sub, owed;
@@ -375,28 +397,6 @@ static void fm1_fault(const fm1_crash_t *crash)
     kc1_halt();
     if (!kc1_held) { fm1_audio_stop(); return; }
     (void)crash; fm1_audio_stop(); fm1_guard_unlock_top(); fm1_enter_uboot();
-}
-enum { OL_LA = 32 };
-static float ol_d[OL_LA][2], ol_g = 1.0f;
-static unsigned ol_w;
-static void out_limit(const int32_t *in, int32_t *out)
-{
-    const float C = 0.30f * 8388607.0f, cap = 0.33f * 8388607.0f;
-    for (unsigned i = 0; i < FRAMES; i++) {
-        float l = (float)in[2 * i], r = (float)in[2 * i + 1];
-        ol_d[ol_w][0] = l; ol_d[ol_w][1] = r;
-        if (++ol_w >= OL_LA) ol_w = 0;
-        float pk = 0.0f;   /* Spitze der kommenden 32 Samples (das älteste geht jetzt raus) */
-        for (unsigned k = 0; k < OL_LA; k++) {
-            float a = ol_d[k][0] < 0 ? -ol_d[k][0] : ol_d[k][0], b = ol_d[k][1] < 0 ? -ol_d[k][1] : ol_d[k][1];
-            if (a > pk) pk = a; if (b > pk) pk = b;
-        }
-        float gt = pk > C ? C / pk : 1.0f;
-        ol_g += (gt - ol_g) * (gt < ol_g ? 0.25f : 0.00025f);   /* in der Vorschau sicher unten, ~90 ms zurück */
-        float ol = ol_d[ol_w][0] * ol_g, or_ = ol_d[ol_w][1] * ol_g;
-        out[2 * i] = (int32_t)(ol > cap ? cap : ol < -cap ? -cap : ol);
-        out[2 * i + 1] = (int32_t)(or_ > cap ? cap : or_ < -cap ? -cap : or_);
-    }
 }
 static void k_supply_raise(void)
 {
