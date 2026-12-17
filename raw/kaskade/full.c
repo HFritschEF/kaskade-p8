@@ -73,6 +73,7 @@ static uint16_t knob_value = 512, battery_value = 900;
 #define FELUCCA_UAC 1
 #define FELUCCA_UAC_48K 0
 #define MC_USB_APP 1
+#define KASKADE_USB_NAME 1
 #define MC_OTA_TX_LOCK() fm1_irq_off()
 #define MC_OTA_TX_UNLOCK() fm1_irq_on()
 #include "update/usb.c"
