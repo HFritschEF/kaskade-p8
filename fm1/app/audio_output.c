@@ -8,6 +8,13 @@
 static unsigned output_gain;
 static int32_t usb_pcm[FM1_BLOCK_WORDS] __attribute__((aligned(32)));
 static int16_t bluetooth_pcm[FM1_BLOCK_WORDS] __attribute__((aligned(32)));
+#if defined(KASKADE_VOICES_N) && KASKADE_VOICES_N > 6
+#define K_USB_PRE 1
+/* Kaskade Raw: USB-Audio bekommt den Klang vor MASTER, MASTER regelt nur Lautsprecher/Kopfhörer (wie Resonator R2.22) */
+static int32_t usb_pre[FM1_BLOCK_WORDS] __attribute__((aligned(32)));
+#else
+#define K_USB_PRE 0
+#endif
 
 void fm1_output_reset(void) { output_gain = 0; }
 static inline __attribute__((always_inline)) int32_t limit(int64_t value)
@@ -22,6 +29,9 @@ FM1_AUDIO_CODE void fm1_output_mix(int32_t *output)
 {
     if (!output) return;
     kaskade_render_add(output); /* Kaskade-Spur vor Master-Pegel und USB/Bluetooth */
+#if K_USB_PRE
+    for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) usb_pre[i] = limit(output[i]);
+#endif
     unsigned target = fm1_engine_output_level();
     if (target > 127U) target = 127U;
     int delta = (int)target - (int)output_gain;
@@ -54,5 +64,9 @@ FM1_AUDIO_CODE void fm1_output_mix(int32_t *output)
             output[i] = value > 8388607 ? 8388607 : value < -8388608 ? -8388608 : value;
         }
     }
+#if K_USB_PRE
+    (void)fm1_usb_audio_write(usb_pre, FM1_BLOCK_FRAMES);
+#else
     (void)fm1_usb_audio_write(output, FM1_BLOCK_FRAMES);
+#endif
 }

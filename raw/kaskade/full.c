@@ -72,6 +72,8 @@ static uint16_t knob_value = 512, battery_value = 900;
 #define OTA_IDENTITY "FM-1_900"
 #define FELUCCA_UAC 1
 #define FELUCCA_UAC_48K 0
+#define FELUCCA_UAC_24 1          /* USB-Audio mit 24 Bit (wie Resonator R2.23) */
+#define FELUCCA_UAC_MIDI_LAST 1   /* Audio-Strom IF1, MIDI IF2: sonst kein Audio-Eingang unter macOS 13-15 (Felucca #67) */
 #define MC_USB_APP 1
 #define KASKADE_USB_NAME 1
 #define MC_OTA_TX_LOCK() fm1_irq_off()
@@ -272,7 +274,7 @@ int fm1_bluetooth_audio_read(int16_t *pcm, unsigned frames) { return pcm && fram
 int fm1_usb_audio_write(const int32_t *pcm, unsigned frames)
 {
     if (!pcm || frames != FM1_BLOCK_FRAMES) return -1;
-    for (unsigned i = 0; i < FRAMES * 2; ++i) usb_block[i] = pcm[i] >> 8;   /* Q23 -> Q15 */
+    for (unsigned i = 0; i < FRAMES * 2; ++i) usb_block[i] = pcm[i];   /* Q23, 24 Bit (FELUCCA_UAC_24) */
     uac_tap(usb_block, FRAMES);
     return 0;
 }

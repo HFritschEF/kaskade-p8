@@ -79,6 +79,8 @@ static uint8_t sup_before, sup_after;   /* Versorgungsstufen VDC14/SYSVDD vor un
 #define OTA_IDENTITY "FM-1_900"
 #define FELUCCA_UAC 1
 #define FELUCCA_UAC_48K 0
+#define FELUCCA_UAC_24 1
+#define FELUCCA_UAC_MIDI_LAST 1
 #define MC_USB_APP 1
 #define MC_OTA_TX_LOCK() fm1_irq_off()
 #define MC_OTA_TX_UNLOCK() fm1_irq_on()
@@ -163,7 +165,7 @@ void fm1_alnk0_irq(void) {
     uint32_t g = master_q16;
     for (unsigned i = 0; i < FRAMES*2; i++) {
         int32_t v = (int32_t)(((int64_t)acc[i] * (int64_t)g) >> 17);
-        usb_block[i] = v >> 6;                              /* Q15 für USB-Audio (ohne die -6 dB des Wandlers) */
+        usb_block[i] = v * 4;                               /* Q23 für USB-Audio (24 Bit, Pegel wie vorher v >> 6 in Q15) */
         dma[half*FRAMES*2 + i] = v;
     }
     uac_tap(usb_block, FRAMES);
