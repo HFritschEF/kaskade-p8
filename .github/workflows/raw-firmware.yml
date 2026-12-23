@@ -66,7 +66,16 @@ jobs:
           cp build/Kaskade-SMK-37-Elite.fwsc /tmp/keep/Kaskade-SMK37-Elite-S1.fwsc
           cp build/target-report.json /tmp/keep/target-report-smk37.json
           cp build/package-report.json /tmp/keep/package-report-smk37.json
-          strings -n 8 build/Kaskade-SMK-37-Elite.fwsc | grep -c "SMK-37 Elite" || true
+          # Paketprüfung mit SLOOPs SMK-Installer: Kennung, Modell, SMK-Speicherlayout, keine Weigerung
+          python3 - <<'PY'
+          import sys; sys.path.insert(0, 'tools')
+          import smk_install as i
+          p, img = i.load_package('build/Kaskade-SMK-37-Elite.fwsc', False)
+          b, r = i.package_board(img), i.board_refusal('SMK-37 Elite', img, False)
+          print('Paket', p, 'Layout', b, 'Weigerung', r)
+          assert p == 'SMK-37 Elite_900' and b == 'smk' and r is None and i.same_keyboard('SMK-37 Elite_016', p)
+          assert i.board_refusal('FM-1', img, False) is not None or not i.same_keyboard('FM-1_015', p)
+          PY
           cp /tmp/keep/*.fwsc /tmp/keep/*.json build/
       - uses: actions/upload-artifact@v4
         if: always()
