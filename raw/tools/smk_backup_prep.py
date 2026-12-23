@@ -27,7 +27,7 @@ def main(argv):
     if not inst.SMK_MODEL_RE.fullmatch(inst.model_of(product)):
         print(f"Das Paket ist für {product}, nicht für ein SMK-37."); return 6
     up = inst.Updater(inst.MidoBackend(), None)
-    dev = up.find()
+    dev = up.find(want=lambda i: inst.same_keyboard(i.text, product))   # nur ein SMK-37, kein angestecktes FM-1
     if not dev:
         raise inst.not_found(up)
     print(f"Gerät: {dev.id.text}  ({dev.name})")
