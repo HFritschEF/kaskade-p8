@@ -687,8 +687,27 @@ static void synth_body(void)
     synth_header(v);
     if (visible == ARP_EDIT) synth_arp_draw(); else if (visible == LOOPS) synth_loops_draw(); else kaskade_draw();
 }
-static int synth_apply(const struct fm1_controls *controls, uint32_t now)
+#if KASKADE_SMK
+static struct kaskade_smk_input smk_in;
+static uint8_t smk_reset;           /* alle SMK-Noten gelten als losgelassen (nach Notaus / Neustart des Wegs) */
+static uint64_t smk_blocked;        /* gehalten beim Zurücksetzen: erst nach dem Loslassen wieder spielen */
+#endif
+static int synth_apply(const struct fm1_controls *controls_in, uint32_t now)
 {
+    const struct fm1_controls *controls = controls_in;
+#if KASKADE_SMK
+    /* SMK-37: Tasten, Pads, Räder, Fader und K5–K8 einmal je Schritt holen. Außerhalb der Kaskade-Seiten
+     * arbeiten K5–K7 wie SELECT, SEITE (ALGORITHM) und PRESETS. */
+    struct fm1_controls smk_c = *controls_in;
+    kaskade_smk_input(&smk_in);
+    if (page != KASKADE) {
+        smk_c.encoders[0] = (int16_t)(smk_c.encoders[0] + smk_in.next[0]);
+        smk_c.encoders[1] = (int16_t)(smk_c.encoders[1] + smk_in.next[1]);
+        smk_c.encoders[6] = (int16_t)(smk_c.encoders[6] + smk_in.next[2]);
+        smk_in.next[0] = smk_in.next[1] = smk_in.next[2] = smk_in.next[3] = 0;
+    }
+    controls = &smk_c;
+#endif
     uint32_t pressed = controls->buttons & ~previous_buttons;
     previous_buttons = controls->buttons;
     previous_keys = controls->keys;
@@ -700,6 +719,9 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
         if (!post(0xff, 0, 0, 1)) return 0;
         retry_reset = 0;
         memset(key_note, 0xff, sizeof key_note); project_keys = 0;
+#if KASKADE_SMK
+        smk_reset = 1;
+#endif
     }
     synth_battery_read(controls->battery);
     if (kaskade_track() < GROOVE_TRACKS) track = kaskade_track();
@@ -775,6 +797,9 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
         blocked_keys |= controls->keys;
         if (!post(0xff, 0, 0, 1)) return 0;
         memset(key_note, 0xff, sizeof key_note); project_keys = 0;
+#if KASKADE_SMK
+        smk_reset = 1;
+#endif
         page = KASKADE;
         return 1;
     }
@@ -824,6 +849,11 @@ static int synth_apply(const struct fm1_controls *controls, uint32_t now)
         }
         kaskade_controls(&c2, now);
     } else kaskade_controls(controls, now);
+#if KASKADE_SMK
+    if (smk_in.pick) kaskade_smk_pick(smk_in.pick, now);
+    if (page == KASKADE) kaskade_smk_next(&smk_in, now);
+    kaskade_smk_faders(&smk_in, now);
+#endif
     if (pressed & BUTTON(PLAY)) {
         struct groove_view view = {0};
         groove_get_view(track, 0, &view);
@@ -870,6 +900,48 @@ play:;
             key_track[key] = (uint8_t)track;
         }
     }
+#if KASKADE_SMK
+    /* SMK-37: 37 Tasten (C bis C, Taste 5 = F3 wie beim FM-1) und 16 Pads (chromatisch ab C4) mit Anschlag,
+     * Pitch- und Mod-Rad, Haltepedal. OCT verschiebt beides. */
+    {
+        static uint8_t sn[KSMK_NOTES], strk[KSMK_NOTES], sinit, last_mod, last_sus;
+        static int16_t last_bend;
+        if (!sinit || smk_reset) {
+            memset(sn, 0xff, sizeof sn);
+            if (sinit) smk_blocked = smk_in.down;
+            sinit = 1; smk_reset = 0;
+        }
+        smk_blocked &= smk_in.down;
+        unsigned ch = groove_midi_input_channel(track), held = 0;
+        uint64_t down = smk_in.down & ~smk_blocked;
+        for (unsigned i = 0; i < KSMK_NOTES; ++i) held |= sn[i] != 0xff;
+        for (unsigned key = 0; key < 27; ++key) held |= key_note[key] != 0xff;
+        if (!held && down) kaskade_arp_restart();
+        for (unsigned i = 0; i < KSMK_NOTES; ++i) {
+            int n = (i < KSMK_KEYS ? 48 + (int)i : 60 + (int)(i - KSMK_KEYS)) + octave * 12;
+            unsigned note = (unsigned)(n < 0 ? 0 : n > 127 ? 127 : n), on = (unsigned)(down >> i & 1U);
+            if (sn[i] != 0xff && (!on || sn[i] != note || strk[i] != track)) {
+                if (!post((uint8_t)(0x80 + groove_midi_input_channel(strk[i])), sn[i], 0, 3)) return 0;
+                if (!groove_arp_enabled(track)) lp_note(sn[i], 0, now);
+                sn[i] = 0xff;
+            }
+            if (on && sn[i] == 0xff) {
+                unsigned v = smk_in.vel[i] ? smk_in.vel[i] : 100U;
+                if (!post((uint8_t)(0x90 + ch), (uint8_t)note, (uint8_t)v, 3)) return 0;
+                if (!groove_arp_enabled(track)) lp_note(note, v, now);
+                sn[i] = (uint8_t)note; strk[i] = (uint8_t)track;
+            }
+        }
+        if (smk_in.bend != last_bend) {
+            unsigned b = (unsigned)(smk_in.bend + 8192);
+            if (!post((uint8_t)(0xe0 + ch), (uint8_t)(b & 127U), (uint8_t)(b >> 7), 3)) return 0;
+            last_bend = smk_in.bend;
+        }
+        if (smk_in.mod != last_mod) { if (!post((uint8_t)(0xb0 + ch), 1, smk_in.mod, 3)) return 0; last_mod = smk_in.mod; }
+        if (smk_in.sustain != last_sus) { if (!post((uint8_t)(0xb0 + ch), 64, smk_in.sustain ? 127 : 0, 3)) return 0; last_sus = smk_in.sustain; }
+        kaskade_smk_pads(&smk_in);
+    }
+#endif
     return 1;
 }
 #endif

@@ -21,10 +21,28 @@
  *   ota_show(step, code)       progress / result for the screen
  *   ota_commit(parm)           write RAM record + reset (never returns on hardware)
  */
+#ifndef BOARD_SMK37
+#define BOARD_SMK37 0
+#endif
+#if BOARD_SMK37
+/* SMK-37 (after SLOOP's board layer): the last 5 sectors of the stock VM (0xBB000..0xBFFFF), below BTIF /
+ * USRTRIM 0xC0000..0xC1FFF; the update loader may drop records only below 0xC0000 (ldr_core.c) */
+#define OTA_AREA 0x000BB000u                     /* staged loader, 5 x 4 KiB */
+#define OTA_AREA_LEN 0x5000u
+#define OTA_RECORD_SECTOR (OTA_AREA + 0x4000u)
+#define OTA_RES (OTA_AREA + OTA_AREA_LEN - 0x100u)  /* 0xBFF00 = 4K boundary - 256: SPL scan */
+#define OTA_PARM_ID "ota-" SMK_MODEL "_016"       /* the stock app's parm identity (Pro 18 B, Elite 20 B) */
+#define OTA_FL_LEN_MIN 0x9D000u
+_Static_assert(OTA_AREA + OTA_AREA_LEN <= 0xC0000u && OTA_AREA >= 0x9D000u, "SMK: OTA area outside the VM");
+_Static_assert(sizeof OTA_PARM_ID - 1u <= 0x20u, "SMK: parm identity too long");
+#else
 #define OTA_AREA 0x000E0000u                     /* staged loader, 5 x 4 KiB */
 #define OTA_AREA_LEN 0x5000u
 #define OTA_RECORD_SECTOR (OTA_AREA + 0x4000u)
 #define OTA_RES (OTA_AREA + OTA_AREA_LEN - 0x100u)  /* 0xE4F00 = 4K boundary - 256: SPL scan */
+#define OTA_PARM_ID "ota-FM-1_015"
+#define OTA_FL_LEN_MIN 0x93000u
+#endif
 #define OTA_LDR_HCRC 0xEBAAu                     /* official update loader (usb_hid_ota.bin) */
 #define OTA_LDR_DCRC 0x5881u
 #define OTA_LDR_LEN 0x4DE1u
@@ -300,7 +318,7 @@ static int ota_stage(int *started)               /* steps 1..6; 0 = host said su
     ota_show(1, 0);
     if ((rc = ota_ufw(hdr, &fl_off, &fl_len, &ota_off, &ota_len, &fl_crc)) != 0)
         return rc;
-    if (!fl_off || !ota_off || fl_len < 0x93000u || fl_len > 0x100000u || fl_off > 0xFFFFFFFFu - fl_len)
+    if (!fl_off || !ota_off || fl_len < OTA_FL_LEN_MIN || fl_len > 0x100000u || fl_off > 0xFFFFFFFFu - fl_len)
         return -3;
     if (ota_len < 512u || ota_off > 0xFFFFFFFFu - ota_len)
         return -7;
@@ -318,6 +336,25 @@ static int ota_stage(int *started)               /* steps 1..6; 0 = host said su
         own = ota_memeq(b + i, (const uint8_t *)"FELUCCA-LOADER-1", 16) && ota_rd32(b + 0x20 + 4) <= 0x14000u;
     if (!official && !own)
         return -7;
+#if BOARD_SMK37
+    /* SMK: only a package laid out for this keyboard (SLOOP ota_board_check): flash.bin 0x9D000 bytes, and with
+     * the official loader the same region table and a USR image only at 0xF4000 / 0xA000 */
+    if (fl_len != 0x9D000u)
+        return -15;
+    if (official) {
+        static uint8_t pk[0xC0], dv[0xC0];
+        uint32_t nent = ota_rd16(hdr + 8);
+        if (ota_read(fl_off + 0x4060u, pk, sizeof pk) || ota_fread(0x4060u, dv, sizeof dv))
+            return -4;
+        if (!ota_memeq(pk, dv, sizeof pk))
+            return -16;
+        for (i = 0; i < nent && i < 11u; i++) {
+            const uint8_t *e = hdr + 0x40 + i * 0x50u;
+            if (ota_rd16(e) == 50u && (ota_rd32(e + 0x1C) != 0xF4000u || ota_rd32(e + 0x20) != 0xA000u))
+                return -17;
+        }
+    }
+#endif
     if (official) {                    /* the official loader writes the head: it must equal ours */
         ota_show(2, 0);
         for (i = 0; i < 0x4000u; i += 512u) {
@@ -403,8 +440,8 @@ static int ota_session(void)
     ota_wr16(parm + 2, 0x5A0Du);
     ota_wr16(parm + 4, 0x5A01u);
     ota_wr16(parm + 6, 0x5441u);
-    for (i = 0; i < 12u; i++)
-        parm[8 + i] = (uint8_t)"ota-FM-1_015"[i];    /* the loader's own USB identity */
+    for (i = 0; i < sizeof OTA_PARM_ID - 1u; i++)    /* FM-1 12 B, SMK 18 / 20 B; zero up to +0x27 */
+        parm[8 + i] = (uint8_t)OTA_PARM_ID[i];       /* the loader's own USB identity */
     ota_wr32(parm + 72, OTA_AREA);
     ota_wr16(parm, ota_crc16(parm + 2, 78, 0));
 #if FELUCCA_OTA_DRYRUN

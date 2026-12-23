@@ -8,3 +8,14 @@
 #pragma once
 
 #define FM1_INLINE static inline __attribute__((always_inline))
+
+/* Target board: 0 = M-Vave FM-1 (default), 1 = M-Vave SMK-37 Pro / Elite / MKE-P37 (same AC791N, SPL and
+ * update loader; different panel wiring). From SLOOP's SMK-37 board layer (genkigenki/sloop-fm1, smk37). */
+#ifndef BOARD_SMK37
+#define BOARD_SMK37 0
+#endif
+/* SMK_MODEL: the model name the SMK build reports (its identity, its update loader's, the update record's):
+ * one keyboard under three names; M-Vave's updater only takes a unit's own factory package. */
+#if BOARD_SMK37 && !defined(SMK_MODEL)
+#define SMK_MODEL "SMK-37 Pro"
+#endif

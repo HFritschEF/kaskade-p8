@@ -3,8 +3,13 @@
 #pragma once
 #include <stdint.h>
 
+#if defined(BOARD_SMK37) && BOARD_SMK37
+#define MC_OTA_LO 0xBB000u   /* SMK-37: die letzten 5 Sektoren des VM, unter BTIF/USRTRIM 0xC0000 (ota.c OTA_AREA) */
+#define MC_OTA_HI 0xC0000u
+#else
 #define MC_OTA_LO 0xE0000u
 #define MC_OTA_HI 0xE5000u
+#endif
 #define MC_OTA_IN(off, n, lo, hi) ((uint32_t)(off) >= (lo) && (uint32_t)(off) <= (hi) && \
                                   (uint32_t)(n) <= (hi) - (uint32_t)(off))
 #define MC_OTA_WRITE_OK(off, n) MC_OTA_IN(off, n, MC_OTA_LO, MC_OTA_HI)

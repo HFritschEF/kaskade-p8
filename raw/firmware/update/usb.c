@@ -325,7 +325,9 @@ static int usb_cdc_now(void) { return 0; }
 static const uint8_t STR0[4] = {4, 3, 0x09, 0x04};
 #ifdef MC_USB_APP
 static const uint8_t STR1[] = {14, 3, 'M',0,'-',0,'V',0,'A',0,'V',0,'E',0};
-#ifdef KASKADE_USB_NAME   /* Kaskade Raw: „Kaskade FM-1“ (MIDI-Port und Audiogerät am Computer) */
+#if defined(KASKADE_USB_NAME) && BOARD_SMK37   /* Kaskade auf dem SMK-37: „Kaskade SMK“ */
+static const uint8_t STR2[] = {24, 3, 'K',0,'a',0,'s',0,'k',0,'a',0,'d',0,'e',0,' ',0,'S',0,'M',0,'K',0};
+#elif defined(KASKADE_USB_NAME)   /* Kaskade Raw: „Kaskade FM-1“ (MIDI-Port und Audiogerät am Computer) */
 static const uint8_t STR2[] = {26, 3, 'K',0,'a',0,'s',0,'k',0,'a',0,'d',0,'e',0,' ',0,'F',0,'M',0,'-',0,'1',0};
 #else
 static const uint8_t STR2[] = {38, 3, 'M',0,'C',0,'-',0,'1',0,' ',0,'/',0,' ',0,'M',0,'-',0,'V',0,'A',0,'V',0,'E',0,' ',0,'F',0,'M',0,'-',0,'1',0};

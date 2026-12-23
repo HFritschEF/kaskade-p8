@@ -13,13 +13,32 @@
 #include "fm1_sys.h"
 #include "fm1_irq.h"
 #include "fm1_guard.h"
+#include "fm1_cc.h"
+#if BOARD_SMK37
+/* M-VAVE SMK-37 Pro / Elite / MKE-P37 (BOARD_SMK37, SMK_MODEL): Tastatur mit Anschlag, 18 Tasten, 8 Endlos-Drehknöpfe,
+ * 16 RGB-Pads, 4 Fader, Räder, Pedal; der MASTER-Regler ist hier ein virtueller (fm1_adc_* aus smk_input.h).
+ * Die Board-Schicht stammt aus SLOOPs SMK-37-Zweig (genkigenki/sloop-fm1, smk37; GPL-3.0-only). */
+#include "smk_input.h"
+#else
 #include "fm1_input.h"
+#endif
 #include "fm1_timer.h"
 #include "fm1_audio.h"
+#if !BOARD_SMK37
 #include "fm1_adc.h"
+#endif
 #include "fm1_lcd_hw.h"
+#if BOARD_SMK37
+/* SMK-Datenbereiche (fm1_flash_map.h): Projekte und Klänge im VM 0x9D000..0xB7000 (bis 0xB6000 Daten, 0xB6000 die
+ * Besitzmarke), Werkskopien im USRFLASH 0xC2000..0xD3000, dazu einmal die Stock-Marke 0xEA000. Der RAM-Treiber lehnt
+ * die geschützten Bereiche (Kopf, BTIF/USRTRIM-Kalibrierung, USR, key_mac) zusätzlich selbst ab (FL_GUARD). */
+#include "smk_flash.h"
+_Static_assert(SMK_P_END <= FL_DATA_HI && SMK_P_LOW >= FL_DATA_LO && SMK_P_FACT >= FL_SMP_LO && SMK_P_FEND <= FL_SMP_HI,
+               "SMK: Kaskade-Daten außerhalb der freigegebenen Fenster");
+#else
 /* Daten-Bereich im Flash: 0x94000..0xDE000 (frei auf dem FM-1, unter der Update-Ablage ab 0xE0000) */
 #define FL_RANGE_OK(off,n) ((uint32_t)(off)>=0x94000u && (uint32_t)(off)<=0xDE000u && (uint32_t)(n)<=0xDE000u-(uint32_t)(off))
+#endif
 #include "fm1_flash.h"
 #include "lcd.c"
 #include "k_cpu1.h"
@@ -30,6 +49,9 @@
 #include "instrument.h"
 #include "audio_output.h"
 #include "kaskade.h"
+#if BOARD_SMK37
+#include "kaskade_smk.h"
+#endif
 void fm1_web_init(void);
 void fm1_web_tick(void);
 void fm1_web_control(void);
@@ -69,7 +91,11 @@ static uint16_t knob_value = 512, battery_value = 900;
 #define FELUCCA_CDC 0
 #define FELUCCA_OTA 1
 #define FELUCCA_OTA_DRYRUN 0
+#if BOARD_SMK37
+#define OTA_IDENTITY SMK_MODEL "_900"
+#else
 #define OTA_IDENTITY "FM-1_900"
+#endif
 #define FELUCCA_UAC 1
 #define FELUCCA_UAC_48K 0
 #define FELUCCA_UAC_24 1          /* USB-Audio mit 24 Bit (wie Resonator R2.23) */
@@ -81,7 +107,19 @@ static uint16_t knob_value = 512, battery_value = 900;
 #include "update/usb.c"
 #include "update/ota.c"
 #include "update/ota_flash.h"
+#if BOARD_SMK37
+/* SMK-37: die Buchse ist MIDI OUT (UART1 TX auf PC7); kein MIDI IN, PH8 ist dort eine Zeile der Tastenmatrix */
+static struct { uint32_t drops; } um;
+static void uart_midi_init(void) {}
+static void uart_midi_start(void) {}
+static void uart_midi_stop(void) {}
+static void uart_midi_poll(void) {}
+#include "smk_uart_tx.h"
+#include "smk/smk_midi_out.h"
+#include "smk/smk_wheel.h"
+#else
 #include "connection/midi_uart.c"
+#endif
 #include "connection/routing.c"
 
 /* ======================================================================
@@ -90,6 +128,128 @@ static uint16_t knob_value = 512, battery_value = 900;
 uint32_t fm1_millis(void) { return milliseconds; }
 void fm1_control_request(void) {}
 void fm1_controls_init(void) {}
+#if BOARD_SMK37
+/* ---- SMK-37: Bedienkonzept ----
+ * Tasten (beschriftet -> FM-1-Funktion, wie SLOOP auf dem SMK): PATCH = HOME (Programm; gehalten: Pads wählen
+ * Kategorie/Klang), PARA = EDIT (Oszillatoren), SCALE = SCL (Filter), CHORD = ENV (Hüllkurven), NOTE REPEAT = LFO,
+ * FX = FX, GLOBE = GLO (eigene Klänge), BT = SAVE, ARP, SEQ (Loopstation), SEQ PLAY = PLAY, SEQ REC = REC,
+ * OCTAVE -/+. Dazu: < > blättern die Seiten, KNOB BANK schaltet K5–K8 um, FADER BANK die Fader.
+ * Knöpfe: K1–K4 die vier Werte der Seite; K5–K8 die der nächsten Seite, mit KNOB BANK (leuchtet) stattdessen
+ * K5 = SELECT (Stimme), K6 = Seite, K7 = PRESETS, K8 = MASTER. */
+static const uint8_t SMK_OF_FM1[14] = {4, 5, 14, 8, 9, 7, 13, 10, 12, 11, 6, 15, 16, 17};   /* FM-1-Bit -> SMK-Taste */
+static uint8_t smk_knob_nav, smk_fader_bank;
+static uint16_t smk_master_v = 720;                     /* virtueller MASTER 0..1023 (Start ~70 %) */
+static uint32_t smk_buttons(uint32_t raw)               /* SMK-Tasten -> FM-1-Bits */
+{
+    uint32_t b = 0;
+    for (unsigned i = 0; i < 14; ++i) if (raw >> SMK_OF_FM1[i] & 1u) b |= 1u << i;
+    return b;
+}
+static uint64_t smk_pad_down;                           /* Bit p: Pad p klingt (Notenmodus); p 0..7 unten */
+static uint8_t smk_pad_vel[16];
+static uint16_t smk_pick_bits, smk_pad_pickheld;
+static uint8_t smk_fmoved, smk_flast[4] = {0xff, 0xff, 0xff, 0xff};
+static smk_pw_t smk_pw; static smk_mw_t smk_mw;
+static uint16_t smk_pedal_rest; static uint8_t smk_pedal_on;
+static int16_t smk_next[4];
+FM1_INLINE unsigned smk_pad_of_hw(unsigned hw) { return hw < 8u ? hw + 8u : hw - 8u; }   /* hw 0..7 oben -> 8..15 */
+/* im Hauptschleifen-Takt: Pads (über die Warteschlange der äußeren Tasten), Fader-Bewegung, Pedal */
+static void smk_service(void)
+{
+    int32_t e;
+    unsigned picking = (fm1_in.buttons >> 12 & 1u) != 0;          /* PATCH gehalten */
+    while ((e = smk_extkey_take()) >= 0) {
+        unsigned k = (unsigned)e >> 8, v = (unsigned)e & 127u;
+        if (k < SMK_EXT_DAW || k >= SMK_EXT_DAW + 16u) continue;   /* äußere Tasten: stehen in fm1_in.keys */
+        unsigned hw = k - SMK_EXT_DAW, p = smk_pad_of_hw(hw);
+        if (v) {
+            if (picking) { smk_pick_bits |= (uint16_t)(1u << p); smk_pad_pickheld |= (uint16_t)(1u << p); continue; }
+            smk_pad_vel[p] = (uint8_t)v; smk_pad_down |= 1ull << p;
+        } else { smk_pad_down &= ~(1ull << p); smk_pad_pickheld &= (uint16_t)~(1u << p); }
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        uint8_t v = fm1_in.fader[i];
+        if (smk_flast[i] == 0xff) smk_flast[i] = v;
+        else if (v != smk_flast[i]) { smk_flast[i] = v; smk_fmoved |= (uint8_t)(1u << i); }
+    }
+    if (fm1_in.frames > 300u) {                                   /* Pedal: Ruhewert beim Start, Schalter jede Polarität */
+        uint16_t pv = fm1_in.pedal;
+        if (!smk_pedal_rest) smk_pedal_rest = pv ? pv : 1;
+        int d = (int)pv - (int)smk_pedal_rest;
+        if (d < 0) d = -d;
+        if (!smk_pedal_on && d > 400) smk_pedal_on = 1; else if (smk_pedal_on && d < 200) smk_pedal_on = 0;
+    }
+}
+void kaskade_smk_input(struct kaskade_smk_input *in)
+{
+    uint32_t f = fm1_icfg(); fm1_irq_off();
+    uint64_t keys = fm1_in.keys;
+    for (unsigned k = 0; k < KSMK_KEYS; ++k) in->vel[k] = fm1_in.key_vel[k];
+    fm1_icfg_set(f);
+    in->down = keys | smk_pad_down << KSMK_KEYS;
+    for (unsigned p = 0; p < 16; ++p) in->vel[KSMK_KEYS + p] = smk_pad_vel[p];
+    in->bend = 0; in->mod = 0;
+    if (fm1_in.frames > 300u) {
+        int32_t b = smk_pw_bend(&smk_pw, &wcal, fm1_in.wheel[0], milliseconds, 2, 2);   /* +-2 Halbtöne = +-8192 */
+        b = b * 8192 / (2 * 4096);
+        in->bend = (int16_t)(b < -8192 ? -8192 : b > 8191 ? 8191 : b);
+        int32_t m = smk_mw_val(&smk_mw, &wcal, fm1_in.wheel[1]);
+        in->mod = (uint8_t)(m < 0 ? 0 : m > 127 ? 127 : m);
+    }
+    in->sustain = smk_pedal_on;
+    for (unsigned i = 0; i < 4; ++i) in->fader[i] = fm1_in.fader[i];
+    in->fader_bank = smk_fader_bank; in->fader_moved = smk_fmoved; smk_fmoved = 0;
+    in->picking = (fm1_in.buttons >> 12 & 1u) != 0;
+    in->knob_nav = smk_knob_nav;
+    in->pick = smk_pick_bits; smk_pick_bits = 0;
+    for (unsigned i = 0; i < 4; ++i) { in->next[i] = smk_next[i]; smk_next[i] = 0; }
+}
+void kaskade_smk_pad(unsigned pad, unsigned r, unsigned g, unsigned b)
+{
+    if (pad >= 16) return;
+    padled_set(pad < 8u ? pad + 8u : pad - 8u, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+}
+void fm1_controls_read(struct fm1_controls *s)
+{
+    if (!s) return;
+    uint32_t f = fm1_icfg(); fm1_irq_off();
+    uint32_t raw = fm1_in.buttons;
+    fm1_icfg_set(f);
+    uint32_t edges = fm1_input_edges(0);
+    if (edges >> SMK_BTN_KNOB_BANK & 1u) smk_knob_nav ^= 1u;
+    if (edges >> SMK_BTN_FADER_BANK & 1u) smk_fader_bank ^= 1u;
+    int32_t k[8];
+    for (unsigned i = 0; i < 8; ++i) k[i] = fm1_enc_take(i);
+    s->keys = 0;                                         /* die Tastatur spielt über kaskade_smk_input (mit Anschlag) */
+    s->buttons = smk_buttons(raw);
+    memset(s->encoders, 0, sizeof s->encoders);
+    s->encoders[2] = (int16_t)k[0]; s->encoders[3] = (int16_t)k[1]; s->encoders[4] = (int16_t)k[2]; s->encoders[5] = (int16_t)k[3];
+    s->encoders[1] = (int16_t)((int)(edges >> SMK_BTN_RIGHT & 1u) - (int)(edges >> SMK_BTN_LEFT & 1u));
+    if (smk_knob_nav) {
+        s->encoders[0] = (int16_t)k[4]; s->encoders[1] = (int16_t)(s->encoders[1] + k[5]); s->encoders[6] = (int16_t)k[6];
+        int32_t m = (int32_t)smk_master_v + k[7] * 16;
+        smk_master_v = (uint16_t)(m < 0 ? 0 : m > 1023 ? 1023 : m);
+    } else for (unsigned i = 0; i < 4; ++i) smk_next[i] = (int16_t)(smk_next[i] + k[4 + i]);
+    knob_value = smk_master_v;
+    s->knob = knob_value; s->battery = battery_value;
+}
+void fm1_led_set(unsigned key, int on) { if (key < 14) fm1_led_key(SMK_OF_FM1[key], on); }
+static void smk_leds(void)
+{
+    fm1_led_key(SMK_BTN_KNOB_BANK, smk_knob_nav);
+    fm1_led_key(SMK_BTN_FADER_BANK, smk_fader_bank);
+    fm1_led_key(SMK_BTN_LEFT, 1); fm1_led_key(SMK_BTN_RIGHT, 1);
+}
+/* die Werks-Kalibrierung der Tasten und Pads (USRTRIM 0xC1000, nur gelesen) */
+static uint8_t smk_trim_rec[0x22C];
+static void smk_trim_read(void)
+{
+    uint32_t f = fm1_icfg(); fm1_irq_off();
+    int rc = FL_FAR(fl_read_ram)(SMK_TRIM_FLASH, smk_trim_rec, sizeof smk_trim_rec);
+    fm1_icfg_set(f);
+    if (!rc) (void)smk_trim_load(smk_trim_rec);
+}
+#else
 void fm1_controls_read(struct fm1_controls *s)
 {
     if (!s) return;
@@ -100,6 +260,7 @@ void fm1_controls_read(struct fm1_controls *s)
     s->knob = knob_value; s->battery = battery_value;
 }
 void fm1_led_set(unsigned key, int on) { if (key < 41) fm1_led_key(key, on); }
+#endif
 void fm1_engine_stats_read(struct fm1_engine_stats *st) { if (st) memset(st, 0, sizeof *st); }
 void fm1_audio_stats_read(struct fm1_audio_stats *st)
 {
@@ -160,14 +321,47 @@ int fm1_ble_get_device(unsigned index, struct fm1_ble_device *v) { (void)index; 
 /* Flash: der Speicherplan von fm1/app (instrument.h) wird auf den freien Bereich abgebildet.
  * Projekte [0, 0x11000) -> 0x94000; oben Loops, Kaskade-Klänge, DX7-Bänke, Einstellungen -> 0xA5000.
  * Der Sample-Bereich dazwischen existiert hier nicht (liest sich leer, Schreiben abgelehnt). */
+#if BOARD_SMK37
+static uint8_t wr_bounce[256] __attribute__((aligned(4)));
+static int vmap(uint32_t off, uint32_t *phys) { return smk_vmap(off, phys); }
+/* SMK-37: das VM (FL_DATA, 120 KB) ist kleiner als der Plan des FM-1. Abgebildet werden die Projekte [0, 0x11000)
+ * -> 0x9D000, Kaskade-Klänge + Bibliothek + Stimmung (8 Sektoren) -> 0xAE000 und die 17 Sektoren Werkskopien -> USRFLASH
+ * 0xC2000. Die Loopstation-Ablage gibt es hier nicht (liest sich leer, Schreiben abgelehnt): Loops bleiben bis zum
+ * Ausschalten im RAM. */
+/* Beim ersten Start mit Kaskade gehören VM und USRFLASH noch der M-VAVE-Firmware (ihr Datenformat): einmal löschen,
+ * zuerst die Stock-Marke „usrdata“ (damit die M-VAVE-Firmware nach einer Rückkehr ihre Tastenbelegung neu anlegt),
+ * dann die Kaskade-Fenster, zuletzt die Besitzmarke. Nie BTIF/USRTRIM (Kalibrierung), USR oder key_mac. */
+static const uint8_t SMK_TAG[16] = "KASKADE-SMK-V01";
+static int smk_claim_erase(uint32_t lo, uint32_t hi)
+{
+    uint32_t took;
+    for (uint32_t a = lo; a < hi; a += 0x1000u) { fm1_wdt_feed(); if (fl_erase4k(a, &took)) return -1; }
+    return 0;
+}
+static void smk_flash_claim(void)
+{
+    uint8_t t[16];
+    uint32_t f = fm1_icfg(); fm1_irq_off(); int rc = FL_FAR(fl_read_ram)(SMK_P_TAG, t, sizeof t); fm1_icfg_set(f);
+    if (rc || !memcmp(t, SMK_TAG, sizeof t)) return;
+    lcd_fill(0, 0, 240, 240, 0); lcd_fill(20, 110, 200, 20, 0x07ff);   /* türkiser Balken: Speicher wird eingerichtet */
+    uint32_t took;
+    if (fl_erase4k(FL_STOCKTAG_LO, &took)) { flash_ok = 0; return; }
+    if (smk_claim_erase(SMK_P_LOW, SMK_P_END) || smk_claim_erase(SMK_P_FACT, SMK_P_FEND)) { flash_ok = 0; return; }
+    memcpy(wr_bounce, SMK_TAG, sizeof SMK_TAG);
+    if (fl_write(SMK_P_TAG, wr_bounce, sizeof SMK_TAG)) flash_ok = 0;
+    lcd_fill(0, 0, 240, 240, 0);
+}
+#else
 enum { V_LOW_END = 0x11000, P_LOW = 0x94000, P_HIGH = 0xA5000 };
 _Static_assert(P_HIGH + (GROOVE_FLASH_BYTES - GROOVE_LOOP_OFFSET) <= 0xDE000, "Flash-Plan");
+static uint8_t wr_bounce[256] __attribute__((aligned(4)));
 static int vmap(uint32_t off, uint32_t *phys)
 {
     if (off < V_LOW_END) { *phys = P_LOW + off; return 0; }
     if (off >= GROOVE_LOOP_OFFSET && off < GROOVE_FLASH_BYTES) { *phys = P_HIGH + (off - GROOVE_LOOP_OFFSET); return 0; }
     return -1;
 }
+#endif
 uint32_t fm1_flash_size(void) { return flash_ok ? GROOVE_FLASH_BYTES : 0; }
 int fm1_flash_read(uint32_t off, void *data, size_t n)
 {
@@ -183,7 +377,6 @@ int fm1_flash_read(uint32_t off, void *data, size_t n)
     }
     return 0;
 }
-static uint8_t wr_bounce[256] __attribute__((aligned(4)));
 int fm1_flash_write(uint32_t off, const void *data, size_t n)
 {
     if (!flash_ok) return FM1_FLASH_UNAVAILABLE;
@@ -218,8 +411,13 @@ int fm1_flash_erase(uint32_t off)
 }
 
 /* MIDI: Ausgänge USB (und TRS-Eingang). Port-Bits wie im SDK (1 << FM1_MIDI_...) */
+#if BOARD_SMK37
+unsigned fm1_midi_output_ports(void) { return (1U << FM1_MIDI_USB) | (1U << FM1_MIDI_DIN); }   /* DIN = TRS OUT */
+unsigned fm1_midi_input_ports(void) { return 1U << FM1_MIDI_USB; }
+#else
 unsigned fm1_midi_output_ports(void) { return 1U << FM1_MIDI_USB; }
 unsigned fm1_midi_input_ports(void) { return (1U << FM1_MIDI_USB) | (1U << FM1_MIDI_DIN); }
+#endif
 unsigned fm1_midi_ready_ports(void) { return usb.config && !usb.suspended ? 1U << FM1_MIDI_USB : 0; }
 static unsigned midi_source_now = FM1_MIDI_USB;
 unsigned fm1_midi_input_source(void) { return midi_source_now; }
@@ -252,6 +450,18 @@ int fm1_midi_send_port(unsigned port, const uint8_t *m, size_t n)
 {
     if (!m || !n || n > 128) return -1;
     if (port == FM1_MIDI_USB) return usb_send(m, n);
+#if BOARD_SMK37
+    if (port == FM1_MIDI_DIN) {                           /* TRS MIDI OUT: Kanal- und Echtzeit-Nachrichten */
+        unsigned status = m[0];
+        if (status < 0x80u || status == 0xf0u) return -1;
+        unsigned cin = status >= 0xF8u ? 15u : status == 0xF2u ? 3u : status >= 0xF0u ? 2u : status >> 4;
+        uint32_t pkt = cin | (uint32_t)status << 8;
+        if (n > 1) pkt |= (uint32_t)m[1] << 16;
+        if (n > 2) pkt |= (uint32_t)m[2] << 24;
+        uint32_t f = fm1_icfg(); fm1_irq_off(); smo_put(pkt); fm1_icfg_set(f);
+        return 0;
+    }
+#endif
     return -1;
 }
 /* Noten und Regler vom Bedienfeld zur Engine: die Audio-Unterbrechung holt sie ab */
@@ -318,6 +528,9 @@ void fm1_timer5_irq(void)
 {
     static uint32_t last, accum, sub, owed;
     fm1_timer5_ack(); fm1_input_tick();
+#if BOARD_SMK37
+    smo_tick();                                   /* TRS MIDI OUT: ein Byte, wenn das letzte fort ist */
+#endif
     uint32_t now = fm1_ticks(); accum += now - last; last = now;
     while (accum >= 24000u) { accum -= 24000u; milliseconds++; }
     if (ota_usb_owner) { owed = 0; return; }
@@ -481,17 +694,31 @@ void fm1_cstart(void)
     fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK|FM1_GUARD_WRITE|FM1_GUARD_BUS|FM1_GUARD_PC);
     lcd_init(); fm1_input_init(); fm1_adc_init();
+#if BOARD_SMK37
+    smk_master_hold = 1;                                  /* der virtuelle MASTER kommt aus fm1_controls_read (K8) */
+#endif
     /* Keine Spannungsanhebung mehr (B14): FMini-1 und MC-1 laufen mit zwei Kernen auf den Startwerten, und
      * der zweite Kern lief hier erst durch -DMC_DUAL_CORE=1, nicht durch die Anhebung. Mit angehobener
      * Versorgung klang der Kopfhörerausgang auch leise verzerrt, die FMini-1 nicht. */
     (void)k_supply_raise;
     kc1_halt();
+#if BOARD_SMK37
+    { uint32_t id = FL_FAR(fl_jedec_ram)(); flash_ok = (uint8_t)(kc1_held && FL_JEDEC_OK(id)); }
+    if (flash_ok) { smk_trim_read(); smk_flash_claim(); }
+#else
     { uint32_t id = FL_FAR(fl_jedec_ram)(); flash_ok = (uint8_t)(kc1_held && (id == 0x856014u || id == 0xB36014u)); }
+#endif
     /* Sicherer Start: OCT- beim Einschalten gedrückt = nur USB/Update */
     fm1_delay_ms(30);
     unsigned safe = 0;
+#if BOARD_SMK37
+    for (unsigned i = 0; i < 60 && !safe; i++) { for (unsigned t = 0; t < FM1_NCOL; t++) { fm1_input_tick(); fm1_delay_us(100); } safe = (fm1_in.buttons >> FM1_BTN_OCT_DOWN & 1u) != 0; }
+#else
     for (unsigned i = 0; i < 60 && !safe; i++) { for (unsigned t = 0; t < 11u; t++) { fm1_input_tick(); fm1_delay_us(150); } safe = (fm1_in.buttons & 1u) != 0; }
+#endif
+#if !BOARD_SMK37   /* SMK: MASTER ist virtuell (K8), die Akku-Messung hat eine andere Skala: fest 900 */
     { int v = fm1_adc_read(FM1_ADC_MASTER); if (v >= 0) knob_value = (uint16_t)v; v = fm1_adc_read(FM1_ADC_BATT); if (v >= 0) battery_value = (uint16_t)v; }
+#endif
     if (!safe) {
         kc1_boot();
         if (kc1.status == K_C1_READY) { kaskade_core2_wait = k_core2_wait; kaskade_core2 = k_core2_go; }
@@ -501,6 +728,9 @@ void fm1_cstart(void)
         lcd_fill(0, 0, 240, 240, 0); lcd_fill(20, 110, 200, 20, 0xffe0);   /* gelber Balken: sicherer Start */
     }
     usb_start(); uart_midi_init();
+#if BOARD_SMK37
+    smk_uart1_tx_init();                                  /* TRS MIDI OUT (PORTC, IOMAP: vor TIMER5) */
+#endif
     fm1_timer5_start(isr_timer5, 4); fm1_audio_init(dma, FRAMES*2, isr_alnk0, 3);
     fm1_guard_lock_top(); irq_ready = 1; fm1_irq_enable_all();
     mc_ota_boot_service();
@@ -511,20 +741,41 @@ void fm1_cstart(void)
         if (mc_ota_entry_service()) {
             (void)fm1_input_edges(0);
             for (unsigned i = 0; i < 7; i++) (void)fm1_enc_take(encoders[i]);
+#if BOARD_SMK37
+            (void)fm1_enc_take(7);
+            { int32_t e; while ((e = smk_extkey_take()) >= 0) (void)e; }
+#endif
             continue;
         }
         if (!audio_on) continue;
         midi_in_service();
         /* Überlast: wie in FM1 Open meldet fm1_audio_stats_read() die Aussetzer, screen.c gibt dann Stimmen ab */
+#if !BOARD_SMK37
         if (now - last_adc >= 20u) {
             last_adc = now;
             int v = fm1_adc_read(FM1_ADC_MASTER); if (v >= 0) knob_value = (uint16_t)v;
             v = fm1_adc_read(FM1_ADC_BATT); if (v >= 0) battery_value = (uint16_t)v;
         }
+#endif
+#if BOARD_SMK37
+        (void)last_adc;
+        smk_service();
+#endif
         if (now - last_ctl >= 5u) { last_ctl = now; fm1_web_tick(); kaskade_autosave_tick(now); fm1_web_control(); }
+#if BOARD_SMK37
+        {   static uint32_t last_pad;
+            smk_leds();
+            if (now - last_pad >= 30u && lcd_idle()) { last_pad = now; padled_flush(); }   /* Pad-Farben zwischen LCD-Übertragungen */
+        }
+#endif
         {   static uint32_t combo_ms, last_diag; static uint8_t diag_on, combo_done;
             uint32_t both = (1u << 8) | (1u << 1);   /* HOME + OCT+ */
-            if ((fm1_in.buttons & both) == both) { if (!combo_ms) combo_ms = now | 1u; else if (!combo_done && now - combo_ms >= 2000u) { combo_done = 1; diag_on ^= 1u; } }
+#if BOARD_SMK37
+            uint32_t held = smk_buttons(fm1_in.buttons);
+#else
+            uint32_t held = fm1_in.buttons;
+#endif
+            if ((held & both) == both) { if (!combo_ms) combo_ms = now | 1u; else if (!combo_done && now - combo_ms >= 2000u) { combo_done = 1; diag_on ^= 1u; } }
             else combo_ms = combo_done = 0;
             if (diag_on && now - last_diag >= 1000u) { last_diag = now; diag_draw(); }
         }

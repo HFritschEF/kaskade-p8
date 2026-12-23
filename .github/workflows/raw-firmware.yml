@@ -51,15 +51,31 @@ jobs:
           mkdir -p /tmp/keep && cp build/*.fwsc /tmp/keep/
           sed -e 's/^import build_kaskade as target$/import build_full as target/' tools/build_kaskade_package.py > tools/build_full_package.py
           python3 tools/build_full_package.py
-          cp build/mc-1-EXPERIMENTAL.fwsc /tmp/keep/Kaskade-Raw-B19.fwsc
+          cp build/mc-1-EXPERIMENTAL.fwsc /tmp/keep/Kaskade-Raw-B20.fwsc
+          cp build/target-report.json /tmp/keep/target-report-fm1.json
           cp /tmp/keep/*.fwsc build/
+      - name: SMK-37 Elite bauen (ungetestet auf dem Gerät)
+        env:
+          JIELI_TOOLCHAIN: /tmp/tc/jieli-linux-toolchains-20260730.1
+          AC79_SDK: /tmp/sdk
+          BOARD: smk37
+          MODEL: elite
+        run: |
+          mkdir -p /tmp/keep && cp build/*.fwsc /tmp/keep/
+          python3 tools/build_full_package.py
+          cp build/Kaskade-SMK-37-Elite.fwsc /tmp/keep/Kaskade-SMK37-Elite-S1.fwsc
+          cp build/target-report.json /tmp/keep/target-report-smk37.json
+          cp build/package-report.json /tmp/keep/package-report-smk37.json
+          strings -n 8 build/Kaskade-SMK-37-Elite.fwsc | grep -c "SMK-37 Elite" || true
+          cp /tmp/keep/*.fwsc /tmp/keep/*.json build/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Kaskade-Raw-B19
+          name: Kaskade-Raw-B20
           path: |
             raw/build/Kaskade-Raw-A12.fwsc
             raw/build/MC-1-Test-2Kerne.fwsc
-            raw/build/Kaskade-Raw-B19.fwsc
+            raw/build/Kaskade-Raw-B20.fwsc
+            raw/build/Kaskade-SMK37-Elite-S1.fwsc
             raw/build/*.json
             raw/build/kaskade.symbols

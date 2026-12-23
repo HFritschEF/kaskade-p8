@@ -13,9 +13,16 @@ expected={'uboot.boot':'4e3b4c220dc96641cb5a723f41e68ce41d5261ae9434bb33fbd7f2c5
 for name,digest in expected.items():
     assert hashlib.sha256((sdk/'cpu/wl82/tools'/name).read_bytes()).hexdigest()==digest, name+' SDK hash mismatch'
 run=target.run
+BOARD=os.environ.get('BOARD','fm1').lower().replace('-','')
+MODELS={'pro':'SMK-37 Pro','elite':'SMK-37 Elite','mke':'MKE-P37'}
+MODEL=os.environ.get('MODEL','pro').lower()
+assert BOARD in ('fm1','smk37') and MODEL in MODELS
+board=[] if BOARD=='fm1' else ['-DBOARD_SMK37=1',f'-DSMK_MODEL="{MODELS[MODEL]}"']
+IDENT='FM-1_900' if BOARD=='fm1' else MODELS[MODEL]+'_900'
+pkg.set_board(BOARD)
 out=Path('build/loader');out.mkdir(exist_ok=True)
 for source,name in [('firmware/loader/crt0_ldr.S','crt0'),('firmware/loader/loader.c','loader')]:
-    print(run('pi32v2/bin/clang','-target','pi32v2','-Os','-ffunction-sections','-fno-builtin','-Wall','-Werror','-Wno-unused-function','-Ifirmware/hal','-c',source,'-o',str(out/(name+'.o'))),end='')
+    print(run('pi32v2/bin/clang','-target','pi32v2','-Os','-ffunction-sections','-fno-builtin','-Wall','-Werror','-Wno-unused-function',*board,'-Ifirmware/hal','-c',source,'-o',str(out/(name+'.o'))),end='')
 print(run('pi32v2/bin/ld','--gc-sections','-e','_start','-T','firmware/loader/loader.ld',str(out/'crt0.o'),str(out/'loader.o'),'-o',str(out/'loader.elf')),end='')
 headers=run('common/bin/objdump','-h',str(out/'loader.elf'))
 for line in headers.splitlines():
@@ -37,17 +44,22 @@ for pos in range(0,len(raw),4096):
     assert len(compressed)<=4096 and lz4blk.decompress(compressed)==block
     blocks+=struct.pack('<II',len(compressed),len(block))+compressed
 body=head(pkg.crc16(raw),len(raw),0x1c0a800,0)+blocks
-# 32 B JLFS 헤더와 본문은 복구 기록 섹터 0xE4000 앞에서 끝나야 한다.
+# 32 B JLFS 헤더와 본문은 복구 기록 섹터(OTA_AREA + 0x4000) 앞에서 끝나야 한다.
 assert len(body)<=0x4000-32, 'Loader overlaps OTA recovery-record sector'
 ota=head(pkg.crc16(body),32,len(body),0x41)+body
 (out/'ota.bin').write_bytes(ota)
 pkg.SDK=sdk
 app=Path('build/mc-1.app.bin').read_bytes()
 # Retain upstream FM-1_900 identity for the existing M-UPGRADE protocol.
-image=pkg.ufw(pkg.flash_image(app,pkg.KEY),ota,'FM-1_900')
+image=pkg.ufw(pkg.flash_image(app,pkg.KEY),ota,IDENT)
 Path('build/mc-1-EXPERIMENTAL.fwsc').write_bytes(image)
+if board:   # SMK: Paket unter dem Namen des Modells (M-VAVEs Updater nimmt nur das eigene)
+    Path(f"build/Kaskade-{MODELS[MODEL].replace(' ','-')}.fwsc").write_bytes(image)
 # A different valid old app forces every changed sector through the loader test.
 old=bytes([app[0]^1])+app[1:]
-Path('build/previous-test-only.fwsc').write_bytes(pkg.ufw(pkg.flash_image(old,pkg.KEY),ota,'FM-1_900'))
-report={'status':'Package format and host loader simulation only; NOT device installed or tested','package_bytes':len(image),'sha256':hashlib.sha256(image).hexdigest(),'app_sha256':hashlib.sha256(app).hexdigest(),'loader_bytes':len(raw),'loader_load':'0x01c0a800','loader_bss_end':re.search(r'^([0-9a-f]+).*\s_bss_end$',syms,re.M)[1],'sdk_commit':'d179b4484759423312073f5fbb232501aa491047','sdk_sha256':expected,'identity':'FM-1_900','app_write_range':'0x4000..0x92fff','record_cleanup_range':'0x93000..0xfbfff (only valid update-record sectors)','app_persistence_range':'0x99000..0xaafff'}
+Path('build/previous-test-only.fwsc').write_bytes(pkg.ufw(pkg.flash_image(old,pkg.KEY),ota,IDENT))
+report={'status':'Package format and host loader simulation only; NOT device installed or tested','package_bytes':len(image),'sha256':hashlib.sha256(image).hexdigest(),'app_sha256':hashlib.sha256(app).hexdigest(),'loader_bytes':len(raw),'loader_load':'0x01c0a800','loader_bss_end':re.search(r'^([0-9a-f]+).*\s_bss_end$',syms,re.M)[1],'sdk_commit':'d179b4484759423312073f5fbb232501aa491047','sdk_sha256':expected,'identity':IDENT,'board':BOARD,
+        'app_write_range':'0x4000..0x92fff' if not board else '0x4000..0x9cfff',
+        'record_cleanup_range':'0x93000..0xfbfff (only valid update-record sectors)' if not board else '0x9d000..0xbffff (VM only, below BTIF/USRTRIM)',
+        'app_persistence_range':'0x94000..0xddfff' if not board else '0x9d000..0xb6fff, 0xc2000..0xd2fff, marker sector 0xea000 once'}
 Path('build/package-report.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))

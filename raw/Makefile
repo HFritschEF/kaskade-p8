@@ -51,6 +51,8 @@ build/test-ota-entry: $(CORE) $(HEADERS) firmware/update/ota_app.c firmware/upda
 	$(CC) $(CFLAGS) -Isrc $(CORE) tests/ota_entry_test.c -o $@
 build/test-panel-refresh: firmware/panel_refresh.c tests/panel_refresh.c | build
 	$(CC) $(CFLAGS) tests/panel_refresh.c -o $@
+build/test-smk-flash: kaskade/smk_flash.h firmware/hal/fm1_flash_map.h tests/smk_flash.c | build
+	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -Wno-unused-function -Ikaskade -Ifirmware/hal -I../fm1/app -I../fm1/app/synth -I../fm1/sdk/include -I../fm1/web/engine -Wno-type-limits tests/smk_flash.c -o $@
 build/test-connections-ota: firmware/update/usb.c tests/connections.c | build
 	$(CC) -O2 -std=c11 -Wall -Wextra -Werror -Wno-unused-function -DFELUCCA_OTA=1 tests/connections.c -o $@
 build/test-perf-probe: firmware/perf_probe.h firmware/update/ota.c tests/perf_probe.c | build
@@ -87,8 +89,9 @@ test: build/test-dualcore build/test-stage-probe build/test-analog build/test-me
 test-ota: build/test-ota build/ldr-test
 	./build/test-ota build/mc-1-EXPERIMENTAL.fwsc
 	./build/ldr-test build/previous-test-only.fwsc build/mc-1-EXPERIMENTAL.fwsc
-test: build/test build/test-ui-input build/test-performance build/test-patterns build/test-output build/test-metronome build/test-song build/test-midi build/test-connections build/test-connection-routing build/test-storage build/test-effects-modes build/test-panel-leds build/test-ota-entry build/test-panel-refresh build/test-connections-ota build/test-perf-probe build/test-fixed build/test-pcm-cache build/test-perf-hardware build/test-panel-modes build/test-env-graph build/test-encoder-input build/test-pattern-title build/test-mixer-pan
+test: build/test build/test-ui-input build/test-performance build/test-patterns build/test-output build/test-metronome build/test-song build/test-midi build/test-connections build/test-connection-routing build/test-storage build/test-effects-modes build/test-panel-leds build/test-ota-entry build/test-panel-refresh build/test-connections-ota build/test-perf-probe build/test-fixed build/test-pcm-cache build/test-perf-hardware build/test-panel-modes build/test-env-graph build/test-encoder-input build/test-pattern-title build/test-mixer-pan build/test-smk-flash
 	./build/test
+	./build/test-smk-flash
 	./build/test-ui-input
 	./build/test-performance
 	./build/test-patterns

@@ -4,6 +4,9 @@
  * Synth-Modus: SELECT wählt die Stimme (ALL, V1–V6), PRESETS blättert die Presets.
  * Groovebox: PRESETS wählt die Stimme. EDIT/ENV/LFO/FX springen auf Seiten. */
 #include "kaskade.h"
+#if KASKADE_SMK
+#include "kaskade_smk.h"
+#endif
 
 #define KP_G(x) (64 + (x))
 static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
@@ -304,6 +307,55 @@ static __attribute__((noinline)) void kaskade_draw(void)
         }
     if (notice) { paint_fill(8, 230, 224, 10, BACK); text(10, 231, notice, 1, AMBER, BACK); }   /* nur Meldungen */
 }
+/* ein Wert der Seite pg mit Knopf col ändern (K1–K4; auf dem SMK auch K5–K8 für die nächste Seite) */
+static void k_col_edit(unsigned pg, unsigned col, int d, uint32_t now)
+{
+    const struct kaskade_patch *kp = kaskade_patch_get();
+    unsigned p = k_pages[pg].p[col];
+#if KASKADE_USER_SLOTS
+    if (p == 253) {
+        if (!col) k_user = (unsigned)clamp((int)k_user + d, 0, KASKADE_USER_SLOTS - 1);
+        else if (col == 1) {
+            int r = kaskade_user_load(k_user);
+            notice = r ? "EMPTY SLOT" : "LOADED";
+            if (!r) { k_target = -1; groove_project_touch(); }
+        } else if (col == 2 && d > 0) notice = kaskade_user_store(k_user) ? "SAVE FAILED" : "SAVED";
+        else if (col == 3) {
+            /* Werk-Preset der gewählten Stimme: rechts überschreiben, links Original */
+            int r = d > 0 ? kaskade_factory_store(k_target) : kaskade_factory_reset(k_target);
+            notice = r == 1 ? "NO FACTORY PRESET LOADED" : r ? "FAILED" : d > 0 ? "PRESET OVERWRITTEN" : "ORIGINAL PRESET BACK";
+        }
+        notice_until = now + 1500U;
+        return;
+    }
+#endif
+    if (p == 250) return;
+    if (p == 252) { groove_tempo_edit(d); return; }
+    if (p == 255) {
+        if (!col) {   /* neue Kategorie: ihr erster Klang ist sofort geladen */
+            k_cat = (unsigned)clamp((int)k_cat + d, 0, (int)kaskade_category_count() - 1); k_sel = 0;
+            kaskade_preset_load(kaskade_category_first(k_cat), k_target); groove_project_touch();
+        }
+        else {
+            k_sel = (unsigned)clamp((int)k_sel + d, 0, (int)kaskade_category_size(k_cat) - 1);
+            kaskade_preset_load(kaskade_category_first(k_cat) + k_sel, k_target);
+        }
+        return;
+    }
+    if (p >= 64) {
+        const fm1_param_t *g = kaskade_global_param(p - 64);
+        /* Beschleunigung nur bei feinen Bereichen (über 100 Stufen); sonst springt z. B. die 0 weg */
+        kaskade_global_edit(p - 64, g->names || g->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
+#if KASKADE_HAS_MULTI
+        if (p - 64 == KG_MODE && kaskade_patch_get()->g[KG_MODE] != KASKADE_MULTI) k_target = -1;
+        if (p - 64 == KG_MVOICES && k_target >= k_voices(kaskade_patch_get())) k_target = -1;
+#endif
+    } else {
+        const fm1_param_t *l = kaskade_layer_param(p);
+        kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI || kaskade_routed() ? k_target : -1, p, l->names || l->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
+    }
+    groove_project_touch();
+}
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
 {
@@ -339,51 +391,7 @@ static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
 #endif
     for (unsigned col = 0; col < 4; ++col) {
         int d = controls->encoders[2 + col];
-        if (!d) continue;
-        unsigned p = k_pages[k_page].p[col];
-#if KASKADE_USER_SLOTS
-        if (p == 253) {
-            if (!col) k_user = (unsigned)clamp((int)k_user + d, 0, KASKADE_USER_SLOTS - 1);
-            else if (col == 1) {
-                int r = kaskade_user_load(k_user);
-                notice = r ? "EMPTY SLOT" : "LOADED";
-                if (!r) { k_target = -1; groove_project_touch(); }
-            } else if (col == 2 && d > 0) notice = kaskade_user_store(k_user) ? "SAVE FAILED" : "SAVED";
-            else if (col == 3) {
-                /* Werk-Preset der gewählten Stimme: rechts überschreiben, links Original */
-                int r = d > 0 ? kaskade_factory_store(k_target) : kaskade_factory_reset(k_target);
-                notice = r == 1 ? "NO FACTORY PRESET LOADED" : r ? "FAILED" : d > 0 ? "PRESET OVERWRITTEN" : "ORIGINAL PRESET BACK";
-            }
-            notice_until = now + 1500U;
-            continue;
-        }
-#endif
-        if (p == 250) continue;
-        if (p == 252) { groove_tempo_edit(d); continue; }
-        if (p == 255) {
-            if (!col) {   /* neue Kategorie: ihr erster Klang ist sofort geladen */
-                k_cat = (unsigned)clamp((int)k_cat + d, 0, (int)kaskade_category_count() - 1); k_sel = 0;
-                kaskade_preset_load(kaskade_category_first(k_cat), k_target); groove_project_touch();
-            }
-            else {
-                k_sel = (unsigned)clamp((int)k_sel + d, 0, (int)kaskade_category_size(k_cat) - 1);
-                kaskade_preset_load(kaskade_category_first(k_cat) + k_sel, k_target);
-            }
-            continue;
-        }
-        if (p >= 64) {
-            const fm1_param_t *g = kaskade_global_param(p - 64);
-            /* Beschleunigung nur bei feinen Bereichen (über 100 Stufen); sonst springt z. B. die 0 weg */
-            kaskade_global_edit(p - 64, g->names || g->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
-#if KASKADE_HAS_MULTI
-            if (p - 64 == KG_MODE && kaskade_patch_get()->g[KG_MODE] != KASKADE_MULTI) k_target = -1;
-            if (p - 64 == KG_MVOICES && k_target >= k_voices(kaskade_patch_get())) k_target = -1;
-#endif
-        } else {
-            const fm1_param_t *l = kaskade_layer_param(p);
-            kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI || kaskade_routed() ? k_target : -1, p, l->names || l->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
-        }
-        groove_project_touch();
+        if (d) k_col_edit(k_page, col, d, now);
     }
 }
 /* Spur zu Kaskade machen oder davon lösen (SOURCE-Seite) */
@@ -409,3 +417,126 @@ static int kaskade_assign(unsigned t, unsigned on)
     groove_project_touch();
     return 0;
 }
+#if KASKADE_SMK
+/* ---- SMK-37: Fader, K5–K8 und die Klangwahl auf den Pads ----
+ * Fader-Bank A: CUTOFF, RESONANZ, FILTER-HÜLLKURVE, LEVEL; Bank B: Amp-Hüllkurve A D S R.
+ * Ein Fader übernimmt erst, wenn er den aktuellen Wert erreicht (Pickup): nach einem Presetwechsel,
+ * einem Bankwechsel oder einer Änderung am Drehknopf springt nichts. */
+static const uint8_t k_fad[2][4] = {{KL_CUT, KL_RES, KL_FEG, KL_LEVEL}, {KL_AA, KL_AD, KL_AS, KL_AR}};
+static int k_fad_target(void)
+{
+    const struct kaskade_patch *kp = kaskade_patch_get();
+    return kp->g[KG_MODE] == KASKADE_MULTI || kaskade_routed() ? k_target : -1;
+}
+static void kaskade_smk_faders(const struct kaskade_smk_input *in, uint32_t now)
+{
+    static uint8_t bank = 0xff, armed, mine[4], last_pos[4];
+    const struct kaskade_patch *kp = kaskade_patch_get();
+    if (in->fader_bank != bank) { bank = in->fader_bank; armed = 0; }
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned p = k_fad[bank & 1][i];
+        const fm1_param_t *d = kaskade_layer_param(p);
+        unsigned cur = kp->l[k_layer()][p], max = d->max ? d->max : 1;
+        unsigned want = (in->fader[i] * max + 63U) / 127U;
+        if ((armed >> i & 1U) && cur != mine[i]) armed &= (uint8_t)~(1U << i);   /* anderswo geändert */
+        if (!(in->fader_moved >> i & 1U)) { last_pos[i] = in->fader[i]; continue; }
+        if (!(armed >> i & 1U)) {
+            /* Pickup: der Fader muss den Wert erreichen oder überqueren */
+            unsigned was = (last_pos[i] * max + 63U) / 127U;
+            int a = (int)was - (int)cur, b = (int)want - (int)cur;
+            if (b == 0 || (a < 0) != (b < 0) || (b < 0 ? -b : b) * 32 <= (int)max) armed |= (uint8_t)(1U << i);
+            else {
+                static char m[32];
+                strcpy(m, d->name); strcat(m, b > 0 ? " - FADER DOWN" : " - FADER UP");
+                notice = m; notice_until = now + 900U;
+            }
+        }
+        last_pos[i] = in->fader[i];
+        if (!(armed >> i & 1U)) continue;
+        if (want != cur) { kaskade_layer_edit(k_fad_target(), p, (int)want - (int)cur); groove_project_touch(); }
+        kp = kaskade_patch_get();
+        mine[i] = (uint8_t)kp->l[k_layer()][p];
+        {
+            static char m[32]; char v[12];
+            const char *u = kaskade_format(p, mine[i], v);
+            strcpy(m, d->name); strcat(m, " "); strcat(m, v); if (u && u[0] && strlen(m) + strlen(u) < 30) strcat(m, u);
+            notice = m; notice_until = now + 1200U;
+        }
+    }
+}
+/* K5–K8 ändern die vier Werte der nächsten Seite; die Meldung zeigt Name und Wert */
+static void kaskade_smk_next(const struct kaskade_smk_input *in, uint32_t now)
+{
+    unsigned pg = k_page + 1U;
+    if (pg >= K_PAGES) return;
+    for (unsigned col = 0; col < 4; ++col) {
+        if (!in->next[col]) continue;
+        unsigned p = k_pages[pg].p[col];
+        k_col_edit(pg, col, in->next[col], now);
+        if (p == 250 || p == 253 || p == 255) continue;
+        const char *label; char value[12]; static char m[40];
+        unsigned keep = k_page; k_page = pg; k_value(col, &label, value); k_page = keep;
+        strcpy(m, k_pages[pg].title); strcat(m, ": "); strcat(m, label); strcat(m, " ");
+        if (strlen(m) + strlen(value) < 34) strcat(m, value);
+        if (k_unit[0] && strlen(m) + strlen(k_unit) < 38) strcat(m, k_unit);
+        notice = m; notice_until = now + 1500U;
+    }
+}
+/* PATCH halten: obere Reihe = Kategorien, untere = Klänge der Kategorie. Pad 8 (rechts) jeder Reihe
+ * blättert weiter, wenn es mehr als sieben gibt. */
+static unsigned k_pick_cpage, k_pick_ppage;
+static void kaskade_smk_pick(unsigned pick, uint32_t now)
+{
+    unsigned nc = kaskade_category_count();
+    for (unsigned pad = 0; pad < 16; ++pad) {
+        if (!(pick >> pad & 1U)) continue;
+        if (pad >= 8) {
+            unsigned i = pad - 8;
+            if (i == 7 && nc > 7) { k_pick_cpage = (k_pick_cpage + 1U) * 7U < nc ? k_pick_cpage + 1U : 0; continue; }
+            unsigned c = (nc > 7 ? k_pick_cpage * 7U : 0) + i;
+            if (c >= nc) continue;
+            k_cat = c; k_sel = 0; k_pick_ppage = 0;
+            kaskade_preset_load(kaskade_category_first(k_cat), k_target); groove_project_touch();
+        } else {
+            unsigned n = kaskade_category_size(k_cat);
+            if (pad == 7 && n > 8) { k_pick_ppage = (k_pick_ppage + 1U) * 7U < n ? k_pick_ppage + 1U : 0; continue; }
+            unsigned s = (n > 8 ? k_pick_ppage * 7U : 0) + pad;
+            if (s >= n) continue;
+            k_sel = s;
+            kaskade_preset_load(kaskade_category_first(k_cat) + k_sel, k_target); groove_project_touch();
+        }
+        page = KASKADE; k_page = 0;
+        notice = kaskade_category_name(k_cat); notice_until = now + 1200U;
+    }
+}
+/* Pad-Farben: im Notenmodus gedämpft, gehaltene Pads hell nach Anschlag; beim Wählen Kategorien bunt */
+static void k_hue(unsigned h, unsigned v, unsigned *r, unsigned *g, unsigned *b)
+{
+    static const uint8_t c[14][3] = {{255,60,0},{255,140,0},{255,220,0},{140,255,0},{0,255,40},{0,255,160},{0,220,255},
+                                     {0,110,255},{60,0,255},{150,0,255},{255,0,220},{255,0,110},{255,90,90},{200,200,255}};
+    *r = c[h % 14U][0] * v / 255U; *g = c[h % 14U][1] * v / 255U; *b = c[h % 14U][2] * v / 255U;
+}
+static void kaskade_smk_pads(const struct kaskade_smk_input *in)
+{
+    unsigned r, g, b;
+    if (in->picking) {
+        unsigned nc = kaskade_category_count(), n = kaskade_category_size(k_cat);
+        for (unsigned i = 0; i < 8; ++i) {
+            unsigned c = (nc > 7 ? k_pick_cpage * 7U : 0) + i;
+            if (i == 7 && nc > 7) kaskade_smk_pad(8 + i, 90, 90, 90);
+            else if (c < nc) { k_hue(c, c == k_cat ? 255U : 40U, &r, &g, &b); kaskade_smk_pad(8 + i, r, g, b); }
+            else kaskade_smk_pad(8 + i, 0, 0, 0);
+            unsigned s = (n > 8 ? k_pick_ppage * 7U : 0) + i;
+            if (i == 7 && n > 8) kaskade_smk_pad(i, 90, 90, 90);
+            else if (s < n) { k_hue(k_cat, s == k_sel ? 255U : 30U, &r, &g, &b); kaskade_smk_pad(i, r, g, b); }
+            else kaskade_smk_pad(i, 0, 0, 0);
+        }
+        return;
+    }
+    for (unsigned p = 0; p < 16; ++p) {
+        if (in->down >> (KSMK_KEYS + p) & 1U) { unsigned v = 60U + in->vel[KSMK_KEYS + p] * 3U / 2U; kaskade_smk_pad(p, v, v * 3U / 4U, 255); }
+        else if (p == 0 || p == 12) kaskade_smk_pad(p, 20, 8, 40);   /* die Cs etwas heller */
+        else kaskade_smk_pad(p, 8, 3, 18);
+    }
+}
+#endif
