@@ -850,6 +850,11 @@ static int synth_apply(const struct fm1_controls *controls_in, uint32_t now)
         kaskade_controls(&c2, now);
     } else kaskade_controls(controls, now);
 #if KASKADE_SMK
+    if (smk_in.help & 1U) { notice = "K5 SEITE K6 PRESET K7 STIMME K8 VOL"; notice_until = now + 2500U; }
+    if (smk_in.help & 2U) {
+        notice = smk_in.fader_bank ? "FADER B: ATTACK DECAY SUSTAIN REL" : "FADER A: CUTOFF RESO F-ENV LEVEL";
+        notice_until = now + 2500U;
+    }
     if (smk_in.pick) kaskade_smk_pick(smk_in.pick, now);
     if (page == KASKADE) kaskade_smk_next(&smk_in, now);
     kaskade_smk_faders(&smk_in, now);

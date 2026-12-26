@@ -6,6 +6,7 @@
 #include "kaskade_config.h"
 
 static unsigned output_gain;
+static uint32_t gain_prev;   /* MASTER des letzten Blocks (Q16): innerhalb des Blocks gleitend, ohne Knacken */
 static int32_t usb_pcm[FM1_BLOCK_WORDS] __attribute__((aligned(32)));
 static int16_t bluetooth_pcm[FM1_BLOCK_WORDS] __attribute__((aligned(32)));
 #if defined(KASKADE_VOICES_N) && KASKADE_VOICES_N > 6
@@ -16,7 +17,7 @@ static int32_t usb_pre[FM1_BLOCK_WORDS] __attribute__((aligned(32)));
 #define K_USB_PRE 0
 #endif
 
-void fm1_output_reset(void) { output_gain = 0; }
+void fm1_output_reset(void) { output_gain = 0; gain_prev = 0; }
 static inline __attribute__((always_inline)) int32_t limit(int64_t value)
 {
     /* Bias signed 24-bit PCM into [0, 2^24). Unsigned arithmetic also
@@ -50,8 +51,12 @@ FM1_AUDIO_CODE void fm1_output_mix(int32_t *output)
     unsigned right = (unsigned)(((uint64_t)usb_gain[1] * gain) >> 16);
     /* Accumulate USB before clipping, then add Bluetooth.
      * Discard the block if the USB stream resets. */
+    /* Rampe über den Block, in 1/256 Q16 (vorher sprang der Pegel blockweise und knackte) */
+    int32_t g8 = (int32_t)gain_prev << 8, step = (((int32_t)gain - (int32_t)gain_prev) << 8) / (int32_t)FM1_BLOCK_FRAMES;
+    gain_prev = gain;
     for (unsigned i = 0; i < FM1_BLOCK_WORDS; ++i) {
-        int64_t value = ((int64_t)output[i] * gain) >> 16;
+        if (!(i & 1U)) g8 += step;
+        int64_t value = ((int64_t)output[i] * (g8 >> 8)) >> 16;
         if (usb_frames == FM1_BLOCK_FRAMES)
             value += ((int64_t)usb_pcm[i] * ((i & 1U) ? right : left)) >> 7;
         output[i] = usb_frames == -2 ? 0 : limit(value);

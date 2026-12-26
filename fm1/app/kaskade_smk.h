@@ -23,9 +23,10 @@ struct kaskade_smk_input {
     uint8_t fader_bank;           /* FADER BANK: 0 = Filter/Pegel, 1 = Amp-Hüllkurve */
     uint8_t fader_moved;          /* Bit i: Fader i hat sich seit dem letzten Aufruf bewegt */
     uint8_t picking;              /* PATCH gehalten: Pads wählen Kategorie und Klang */
-    uint8_t knob_nav;             /* KNOB BANK an: K5–K8 = SELECT, SEITE, PRESETS, MASTER */
+    uint8_t knob_nav;             /* (nicht mehr benutzt: K5–K8 sind fest Seite, Preset, Stimme, MASTER) */
+    uint8_t help;                 /* Bit 0: KNOB BANK gedrückt, Bit 1: FADER BANK gedrückt (Belegung anzeigen) */
     uint16_t pick;                /* Pads, die seit dem letzten Aufruf zur Auswahl getippt wurden */
-    int16_t next[4];              /* K5..K8 seit dem letzten Aufruf (nur ohne KNOB BANK) */
+    int16_t next[4];              /* (nicht mehr benutzt, immer 0) */
 };
 /* Board: Zustand holen (Drehschritte, Fader-Bewegung und Auswahl-Tipps werden dabei verbraucht) */
 void kaskade_smk_input(struct kaskade_smk_input *in);

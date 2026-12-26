@@ -1,4 +1,4 @@
-# Kaskade auf dem M-VAVE SMK-37 Elite (S1, ungetestet auf dem Gerät)
+# Kaskade auf dem M-VAVE SMK-37 Elite (S2)
 
 Dieselbe Firmware wie Kaskade Raw auf dem FM-1 (beide Kerne, 12 Stimmen, Hall, Loopstation, Arpeggiator,
 eigene Klänge, USB-Audio), gebaut mit `BOARD=smk37 MODEL=elite`. Die Board-Schicht (Tastatur mit Anschlag,
@@ -15,11 +15,12 @@ SMK-37-Zweig (genkigenki/sloop-fm1, `smk37`, GPL-3.0-only) und dem Kit genkigenk
 | Pitch-Rad / Mod-Rad | Pitch Bend (Bereich: VOICE › BEND) / Modulation (CC 1) |
 | Pedal | Haltepedal (CC 64), jede Polarität |
 | K1–K4 | die vier Werte der aktuellen Seite |
-| K5–K8 | die vier Werte der **nächsten** Seite (Meldung unten zeigt Name und Wert) |
-| KNOB BANK (leuchtet) | K5 = Stimme (SELECT), K6 = Seite, K7 = Presets, K8 = MASTER-Lautstärke |
+| K5 / K6 / K7 | Seite / Preset / Stimme (SELECT) |
+| K8 | MASTER-Lautstärke (immer) |
+| KNOB BANK | zeigt die Belegung der Knöpfe an |
 | < > | Seite zurück / vor |
 | Fader, Bank A | CUTOFF, RESONANZ, FILTER-HÜLLKURVE, LEVEL |
-| Fader, Bank B (FADER BANK leuchtet) | Amp-Hüllkurve ATTACK, DECAY, SUSTAIN, RELEASE |
+| Fader, Bank B (FADER BANK leuchtet, Druck zeigt die Belegung) | Amp-Hüllkurve ATTACK, DECAY, SUSTAIN, RELEASE |
 | | Fader übernehmen erst, wenn sie den aktuellen Wert erreichen (Pickup) |
 | Pads | spielen chromatisch ab C4 mit Anschlag (OCT verschiebt mit) |
 | PATCH gehalten + Pads | obere Reihe Kategorie, untere Reihe Klang; Pad 8 einer Reihe blättert weiter |

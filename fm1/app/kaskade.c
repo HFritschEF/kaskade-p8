@@ -1065,6 +1065,14 @@ KA void kaskade_render_add(int32_t *output)
         }
     }
     /* Delay (tempo-synchron), Stereo durch versetzten zweiten Abgriff */
+    {   /* Delay neu eingeschaltet: alte Reste aus der Leitung (sie klangen beim Einschalten als Knacks oder Fetzen) */
+        static uint8_t d_on;
+        if (GD.dmix > 0.0f && !d_on) {
+            memset(dline, 0, sizeof dline);
+            dacc = dlp = dhp = dyl = dyr = dpl = dpr = 0.0f; dph = 0;
+        }
+        d_on = GD.dmix > 0.0f;
+    }
     if (GD.dmix > 0.0f) {
         float t = 60.0f / k_bpm * GD.dmul * KSR * 0.5f;
         while (t > (float)(DN - 400)) t *= 0.5f;
@@ -1082,12 +1090,19 @@ KA void kaskade_render_add(int32_t *output)
                 float a = dline[i0 & (DN - 1)], b = dline[(i0 + 1) & (DN - 1)];
                 dpl = dyl; dpr = dyr;
                 dyl = (a + (b - a) * f) * (1.0f / 16384.0f);
+                /* rechter Abgriff 330 Samples früher, ebenfalls interpoliert (vorher ganzzahlig: das Leiern
+                 * erzeugte dort Sprünge, hörbar als Knistern) */
                 unsigned i1 = (i0 + DN - 330U) & (DN - 1);
-                dyr = dline[i1] * (1.0f / 16384.0f);
+                float a1 = dline[i1], b1 = dline[(i1 + 1U) & (DN - 1)];
+                dyr = (a1 + (b1 - a1) * f) * (1.0f / 16384.0f);
                 dlp += (dyl - dlp) * 0.45f;
                 dhp += (dlp - dhp) * 0.012f;          /* Bass aus dem Feedback: kein Matsch */
                 float in = dacc * 0.25f + (dlp - dhp) * fb;
-                in = in > 1.9f ? 1.9f : in < -1.9f ? -1.9f : in;
+                {   /* weich begrenzen statt hart abschneiden (hartes Clipping im Feedback knackte) */
+                    float x = in * (1.0f / 1.9f);
+                    x = x > 3.0f ? 3.0f : x < -3.0f ? -3.0f : x;
+                    in = 1.9f * x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+                }
                 dline[dw] = (int16_t)(in * 16384.0f);
                 dw = (dw + 1U) & (DN - 1); dacc = 0;
             }

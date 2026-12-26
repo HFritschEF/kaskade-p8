@@ -134,10 +134,10 @@ void fm1_controls_init(void) {}
  * Kategorie/Klang), PARA = EDIT (Oszillatoren), SCALE = SCL (Filter), CHORD = ENV (Hüllkurven), NOTE REPEAT = LFO,
  * FX = FX, GLOBE = GLO (eigene Klänge), BT = SAVE, ARP, SEQ (Loopstation), SEQ PLAY = PLAY, SEQ REC = REC,
  * OCTAVE -/+. Dazu: < > blättern die Seiten, KNOB BANK schaltet K5–K8 um, FADER BANK die Fader.
- * Knöpfe: K1–K4 die vier Werte der Seite; K5–K8 die der nächsten Seite, mit KNOB BANK (leuchtet) stattdessen
- * K5 = SELECT (Stimme), K6 = Seite, K7 = PRESETS, K8 = MASTER. */
+ * Knöpfe (fest): K1–K4 die vier Werte der Seite, K5 = Seite, K6 = Preset, K7 = Stimme (SELECT), K8 = MASTER.
+ * KNOB BANK / FADER BANK zeigen die Belegung an; FADER BANK schaltet die Fader zwischen Filter und Hüllkurve. */
 static const uint8_t SMK_OF_FM1[14] = {4, 5, 14, 8, 9, 7, 13, 10, 12, 11, 6, 15, 16, 17};   /* FM-1-Bit -> SMK-Taste */
-static uint8_t smk_knob_nav, smk_fader_bank;
+static uint8_t smk_knob_nav, smk_fader_bank, smk_help;
 static uint16_t smk_master_v = 720;                     /* virtueller MASTER 0..1023 (Start ~70 %) */
 static uint32_t smk_buttons(uint32_t raw)               /* SMK-Tasten -> FM-1-Bits */
 {
@@ -201,6 +201,7 @@ void kaskade_smk_input(struct kaskade_smk_input *in)
     in->fader_bank = smk_fader_bank; in->fader_moved = smk_fmoved; smk_fmoved = 0;
     in->picking = (fm1_in.buttons >> 12 & 1u) != 0;
     in->knob_nav = smk_knob_nav;
+    in->help = smk_help; smk_help = 0;
     in->pick = smk_pick_bits; smk_pick_bits = 0;
     for (unsigned i = 0; i < 4; ++i) { in->next[i] = smk_next[i]; smk_next[i] = 0; }
 }
@@ -216,27 +217,27 @@ void fm1_controls_read(struct fm1_controls *s)
     uint32_t raw = fm1_in.buttons;
     fm1_icfg_set(f);
     uint32_t edges = fm1_input_edges(0);
-    if (edges >> SMK_BTN_KNOB_BANK & 1u) smk_knob_nav ^= 1u;
-    if (edges >> SMK_BTN_FADER_BANK & 1u) smk_fader_bank ^= 1u;
+    if (edges >> SMK_BTN_KNOB_BANK & 1u) smk_help |= 1u;                       /* Belegung der Knöpfe anzeigen */
+    if (edges >> SMK_BTN_FADER_BANK & 1u) { smk_fader_bank ^= 1u; smk_help |= 2u; }
     int32_t k[8];
     for (unsigned i = 0; i < 8; ++i) k[i] = fm1_enc_take(i);
     s->keys = 0;                                         /* die Tastatur spielt über kaskade_smk_input (mit Anschlag) */
     s->buttons = smk_buttons(raw);
     memset(s->encoders, 0, sizeof s->encoders);
     s->encoders[2] = (int16_t)k[0]; s->encoders[3] = (int16_t)k[1]; s->encoders[4] = (int16_t)k[2]; s->encoders[5] = (int16_t)k[3];
-    s->encoders[1] = (int16_t)((int)(edges >> SMK_BTN_RIGHT & 1u) - (int)(edges >> SMK_BTN_LEFT & 1u));
-    if (smk_knob_nav) {
-        s->encoders[0] = (int16_t)k[4]; s->encoders[1] = (int16_t)(s->encoders[1] + k[5]); s->encoders[6] = (int16_t)k[6];
-        int32_t m = (int32_t)smk_master_v + k[7] * 16;
-        smk_master_v = (uint16_t)(m < 0 ? 0 : m > 1023 ? 1023 : m);
-    } else for (unsigned i = 0; i < 4; ++i) smk_next[i] = (int16_t)(smk_next[i] + k[4 + i]);
+    s->encoders[1] = (int16_t)((int)(edges >> SMK_BTN_RIGHT & 1u) - (int)(edges >> SMK_BTN_LEFT & 1u) + k[4]);   /* K5, < > */
+    s->encoders[6] = (int16_t)k[5];                                                 /* K6: Presets */
+    s->encoders[0] = (int16_t)k[6];                                                 /* K7: Stimme (SELECT) */
+    {   int32_t m = (int32_t)smk_master_v + k[7] * 12;                             /* K8: MASTER, immer */
+        smk_master_v = (uint16_t)(m < 0 ? 0 : m > 1023 ? 1023 : m); }
+    (void)smk_next; (void)smk_knob_nav;
     knob_value = smk_master_v;
     s->knob = knob_value; s->battery = battery_value;
 }
 void fm1_led_set(unsigned key, int on) { if (key < 14) fm1_led_key(SMK_OF_FM1[key], on); }
 static void smk_leds(void)
 {
-    fm1_led_key(SMK_BTN_KNOB_BANK, smk_knob_nav);
+    fm1_led_key(SMK_BTN_KNOB_BANK, 1);
     fm1_led_key(SMK_BTN_FADER_BANK, smk_fader_bank);
     fm1_led_key(SMK_BTN_LEFT, 1); fm1_led_key(SMK_BTN_RIGHT, 1);
 }
@@ -696,6 +697,7 @@ void fm1_cstart(void)
     lcd_init(); fm1_input_init(); fm1_adc_init();
 #if BOARD_SMK37
     smk_master_hold = 1;                                  /* der virtuelle MASTER kommt aus fm1_controls_read (K8) */
+    smk_pad_daw = 1;                                      /* jedes Pad mit Anschlag in die Warteschlange (smk_service) */
 #endif
     /* Keine Spannungsanhebung mehr (B14): FMini-1 und MC-1 laufen mit zwei Kernen auf den Startwerten, und
      * der zweite Kern lief hier erst durch -DMC_DUAL_CORE=1, nicht durch die Anhebung. Mit angehobener
