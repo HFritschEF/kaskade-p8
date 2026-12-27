@@ -87,8 +87,21 @@ LDEF = defs('layer_params[KL_COUNT]'); GDEF = defs('global_params[KG_COUNT]')
 assert len(LDEF) == 43 and len(GDEF) == 16, (len(LDEF), len(GDEF))
 cats, pres, names, full, fullidx = [], [], set(), 0, []
 from juno import JUNO
+import drums
+FM1 = not os.environ.get('KASKADE_NO_DRUMS')   # Drum-Kits in der FM-1-/SMK-Tabelle
+def drum_presets(lst):
+    out = []
+    for p in lst:
+        gv, lv = drums.preset_values(p, LDEF, GDEF)
+        s = short(p[0]); names.add(s); out.append((s, gv, lv))
+    return out
 for cname, plist in L.LIBRARY + [JUNO]:   # Juno: nur FM-1 (B12)
     base = full; full += len(plist)
+    if FM1 and cname.upper() == 'BRASS':
+        # B22: statt BRASS die Drum-Kits 1–10 an denselben Indizes (70–79): gespeicherte Werk-Kopien und
+        # Klänge behalten ihre Nummern; Kits 11–20 hängen als DRUMS 2 hinten an (140–149)
+        cats.append(('DRUMS', len(pres), 10)); pres += drum_presets(drums.PRESETS[:10]); fullidx += [-1] * 10
+        continue
     named = {nm: i for i, (nm, _) in enumerate(plist)}
     if cname.upper() in chosen:
         sel = [named[n] for n in chosen[cname.upper()]]
@@ -107,6 +120,10 @@ for cname, plist in L.LIBRARY + [JUNO]:   # Juno: nur FM-1 (B12)
         if 'fm_dly' in v: gv[11:14] = list(v['fm_dly'])
         pres.append((s, gv, lv)); fullidx.append(base + k0)
 
+if FM1:
+    cats.append(('DRUMS 2', len(pres), 10)); pres += drum_presets(drums.PRESETS[10:]); fullidx += [-1] * 10
+    # in der Liste direkt hinter DRUMS zeigen (Indizes bleiben hinten)
+    d2 = cats.pop(); cats.insert([c[0] for c in cats].index('DRUMS') + 1, d2)
 # Kompakt: je Preset nur die Abweichungen von den Grundwerten aus kaskade.c
 # (Programmspeicher des FM-1 ist knapp). Paare (Parameter, Wert), 0xff = Ende;
 # Parameter 0..42 = Stimmen-Ebene, 64+i = Instrument.

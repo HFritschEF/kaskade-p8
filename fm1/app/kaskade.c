@@ -82,7 +82,7 @@ static const char *const n_bend[] = {"2", "7", "12"};
 static const char *const n_div[] = {"1/16", "1/8T", "1/8", "1/8D", "1/4"};
 
 static const fm1_param_t layer_params[KL_COUNT] = {
-    {"OSC1 OCT", 4, 2, n_oct}, {"OSC1 WAV", 60, 20, 0}, {"OSC2 OCT", 4, 2, n_oct},
+    {"OSC1 OCT", 4, 2, n_oct}, {"OSC1 WAV", 80, 20, 0},   /* 61..80: Drum-Kit 1..20 (kaskade_drums.inc) */ {"OSC2 OCT", 4, 2, n_oct},
     {"OSC2 SEM", 14, 7, 0}, {"OSC2 FIN", 100, 57, 0}, {"OSC2 WAV", 60, 20, 0}, {"SYNC", 1, 0, n_off},
     {"OSC1 LVL", 100, 100, 0}, {"SUB", 100, 0, 0}, {"OSC2 LVL", 100, 80, 0}, {"NOISE", 100, 0, 0}, {"FEEDBACK", 100, 0, 0},
     {"CUTOFF", 127, 92, 0}, {"RESO", 100, 20, 0}, {"DRIVE", 100, 16, 0}, {"SLOPE", 3, 3, n_slope},
@@ -189,6 +189,7 @@ KC const char *kaskade_format(unsigned p, unsigned v, char out[12])
     }
     switch (p) {
     case KL_O1WAVE: case KL_O2WAVE: case KL_O3WAVE: {
+        if (p == KL_O1WAVE && v > 60) { const char *s = kaskade_kit_name(v - 60); unsigned i = 0; while (s[i] && i < 11) { out[i] = s[i]; ++i; } out[i] = 0; return ""; }
         static const char *const w[4] = {"TRI", "SAW", "SQR", "PLS"};
         const char *s = w[v / 20U > 3 ? 3 : v / 20U]; unsigned i = 0; while (s[i]) { out[i] = s[i]; ++i; }
         if (v % 20U) { out[i] = 0; f_int(out + i, (int)(v % 20U) * 5, 1); return "%"; }
@@ -228,6 +229,8 @@ struct layer_dsp {
     float gc, analog, vel, pmfe, pmo2;
     int pmfreq, pmshape, pmlpf;
     float gain;
+    uint8_t kit;                                   /* 1..20: Drum-Kit statt Synth (OSC1 WAV 61..80) */
+    float dtune, ddec, dtone, dsnap, ddrive;       /* Drum-Makros */
 };
 struct global_dsp {
     int mode, mvoices, fx;
@@ -254,7 +257,13 @@ static KC void derive_layer(unsigned l)
 {
     const uint8_t *v = patch.l[l];
     struct layer_dsp d;
-    d.w1 = (float)v[KL_O1WAVE] / 20.0f; d.w2 = (float)v[KL_O2WAVE] / 20.0f;
+    d.w1 = (float)(v[KL_O1WAVE] > 60 ? 60 : v[KL_O1WAVE]) / 20.0f; d.w2 = (float)v[KL_O2WAVE] / 20.0f;
+    d.kit = (uint8_t)(v[KL_O1WAVE] > 60 ? v[KL_O1WAVE] - 60 : 0);
+    d.dtune = kexp2(((float)((int)v[KL_O2FREQ] - 7) + ((float)v[KL_O2FINE] - 50.0f) / 100.0f) / 12.0f);
+    d.ddec = kexp2(((float)v[KL_AD] - 83.0f) / 24.0f);
+    d.dtone = kexp2(((float)v[KL_CUT] - 92.0f) / 32.0f);
+    d.dsnap = ((float)v[KL_RES] - 20.0f) / 80.0f;
+    d.ddrive = v[KL_DRIVE] > 16 ? (float)(v[KL_DRIVE] - 16) / 84.0f : 0.0f;
     d.oct1 = 12.0f * ((float)v[KL_O1OCT] - 2.0f); d.oct2 = 12.0f * ((float)v[KL_O2OCT] - 2.0f);
     d.semi2 = (float)((int)v[KL_O2FREQ] - 7) + ((float)v[KL_O2FINE] - 50.0f) / 100.0f;
     d.w3 = (float)v[KL_O3WAVE] / 20.0f; d.oct3 = 12.0f * ((float)v[KL_O3OCT] - 2.0f);
@@ -458,6 +467,7 @@ void kaskade_tempo(unsigned bpm) { if (bpm >= 20 && bpm <= 400) k_bpm = (float)b
 
 KAI float rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
 
+#include "kaskade_drums.inc"
 static KA KS void rel(struct voice *v) { v->gate = 0; v->held = 0; v->fst = 3; v->ast = 3; }
 static KA KS void start(struct voice *v, unsigned n, float vel, float uo, int trig)
 {
@@ -495,6 +505,7 @@ static KA KS void stack_remove(unsigned n)
 static volatile unsigned k_route, k_live;   /* Routing an; Ebene für Tasten, Arpeggiator und MIDI */
 static KA KS void note_on_l(unsigned n, float vel, unsigned layer)
 {
+    if (LD[layer].kit) { drum_on(layer, n, vel); return; }
     unsigned N = (unsigned)GD.mvoices;
     if (N > k_cap) N = k_cap;
     if (N > k_dyn) N = k_dyn;
@@ -515,6 +526,7 @@ static KA KS void note_on_l(unsigned n, float vel, unsigned layer)
 }
 static KA KS void note_off_l(unsigned n, unsigned layer)
 {
+    if (LD[layer].kit) return;   /* Drums klingen von selbst aus */
     for (unsigned i = 0; i < KASKADE_VOICES; ++i)
         if (V[i].gate && V[i].note == n && V[i].layer == layer) { if (sus) V[i].held = 1; else rel(&V[i]); }
 }
@@ -522,6 +534,11 @@ static KA KS void note_on(unsigned n, float vel)
 {
     if (k_route) { note_on_l(n, vel, k_live); return; }
     int md = GD.mode;
+#if KASKADE_HAS_MULTI
+    if (md != KASKADE_MULTI && LD[0].kit) { drum_on(0, n, vel); last_note = n; return; }
+#else
+    if (LD[0].kit) { drum_on(0, n, vel); last_note = n; return; }
+#endif
     if (IS_POLY(md)) {
         unsigned N = (unsigned)GD.mvoices;
         if (N > k_cap) N = k_cap;   /* Überlast: weniger Stimmen */
@@ -550,6 +567,7 @@ static KA KS void note_on(unsigned n, float vel)
         }
 #if KASKADE_HAS_MULTI
         v->layer = md == KASKADE_MULTI ? v->idx : 0;
+        if (LD[v->layer].kit) { drum_on(v->layer, n, vel); last_note = n; return; }   /* Multi: diese Stimme ist ein Drum-Kit */
 #else
         v->layer = 0;
 #endif
@@ -577,6 +595,7 @@ static KA KS void note_off(unsigned n)
 }
 static KA KS void all_off(int hard)
 {
+    if (hard) drums_off();
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) {
         if (hard) { V[i].act = V[i].gate = V[i].held = 0; V[i].ae = 0; V[i].ast = V[i].fst = 0; }
         else if (V[i].gate || V[i].held) rel(&V[i]);
@@ -890,6 +909,7 @@ KA void kaskade_render_add(int32_t *output)
     if (!k_track1) return;
     unsigned any = 0;
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) any |= V[i].act;
+    any |= drums_active();
 #if K_REVERB
     /* Hall: läuft, solange er eingeschaltet ist, und danach noch so lange, bis seine Fahne verklungen ist */
     unsigned rv_on = rv_ready && (GD.rvmix > 0.0f || rv_tail);
@@ -966,6 +986,7 @@ KA void kaskade_render_add(int32_t *output)
 #endif
     for (unsigned i = 0; i < KASKADE_VOICES; ++i) if (V[i].act && V[i].ae > 0.002f) mask |= 1U << i;
     active_mask = mask;
+    drums_render(tl, tr);   /* Drum-Kits: vor Verzerrung, Mod-FX, Delay und Hall */
     /* Bus: Distortion */
     if (GD.dist > 0.002f) {
         /* Röhren-Drive nach FMini-1 (fx.c TUBE): Tiefen unter ~55 Hz aus dem Begrenzer heraus, zwei Trioden-Stufen
@@ -1499,11 +1520,13 @@ static uint8_t ks_sector[FM1_FLASH_SECTOR_BYTES] __attribute__((aligned(4)));
  * (eigene Sektoren ab GROOVE_KASKADE_FACTORY_OFFSET im abgeschalteten Sample-Bereich). */
 enum { KS_FACTORY0 = 3 * KS_PER_SECTOR, KS_SLOTS = KS_FACTORY0 + KP_COUNT };
 /* Werk-Presets über 136 (Juno, B12): ihre Kopien im dritten DX7-Bank-Sektor (im Synth-Modus unbenutzt) */
-_Static_assert(KP_COUNT <= 18 * KS_PER_SECTOR, "kaskade factory copies");
+/* Werk-Presets ab 144 (DRUMS 2, B22): im zweiten DX7-Bank-Sektor */
+_Static_assert(KP_COUNT <= 19 * KS_PER_SECTOR, "kaskade factory copies");
 static uint32_t ks_addr(unsigned slot)
 {
     if (slot >= KS_FACTORY0) {
         slot -= KS_FACTORY0;
+        if (slot >= 18 * KS_PER_SECTOR) return GROOVE_LIBRARY_OFFSET + 1U * FM1_FLASH_SECTOR_BYTES;
         if (slot >= 17 * KS_PER_SECTOR) return GROOVE_LIBRARY_OFFSET + 2U * FM1_FLASH_SECTOR_BYTES;
         return GROOVE_KASKADE_FACTORY_OFFSET + (slot / KS_PER_SECTOR) * FM1_FLASH_SECTOR_BYTES;
     }

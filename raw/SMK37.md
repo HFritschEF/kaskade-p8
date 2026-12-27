@@ -1,4 +1,4 @@
-# Kaskade auf dem M-VAVE SMK-37 Elite (S2)
+# Kaskade auf dem M-VAVE SMK-37 Elite (S3)
 
 Dieselbe Firmware wie Kaskade Raw auf dem FM-1 (beide Kerne, 12 Stimmen, Hall, Loopstation, Arpeggiator,
 eigene Klänge, USB-Audio), gebaut mit `BOARD=smk37 MODEL=elite`. Die Board-Schicht (Tastatur mit Anschlag,
@@ -54,3 +54,15 @@ Pad-Kalibrierung, nur gelesen), USR 0xF4000–0xFDFFF, key_mac 0xFF000–0xFFFFF
 3. Aus- und einschalten (das Keyboard bleibt im Update-Modus), dann installieren:
    `tools/smk_install.py PAKET` (SLOOPs Installer, prüft Modell und SMK-Layout).
 4. Zurück zur M-VAVE-Firmware: das Originalpaket des SMK-37 Elite mit M-UPGRADE einspielen.
+
+## Drum-Kits (ab S3 / FM-1 B22)
+
+Kategorien DRUMS und DRUMS 2: 20 Kits, jede Taste ein Instrument (in jeder Oktave: C Bassdrum, C# Rim,
+D Snare, D# Clap, E/F/G Toms, F# Hi-Hat zu, G# Shaker, A Hi-Hat offen, A# Cowbell, B Becken; eine Oktave
+höher/tiefer = ±3 Halbtöne). Seiten DRUM KIT (KIT, TUNE, DECAY, TONE) und DRUM SHAPE (SNAP, DRIVE,
+VELOCITY, FINE). Fader auf Drum-Ebenen: A = TONE, SNAP, DRIVE, LEVEL; B = TUNE, DECAY, VELOCITY, FINE.
+Im Multi-Modus und in der Loopstation kann jede Ebene ein Kit oder ein Synth sein.
+
+## Loopstation: Quantisierung
+
+Nach jeder Aufnahme und jedem Overdub rücken die Anschläge auf das 16tel-Raster; die Notenlänge bleibt.

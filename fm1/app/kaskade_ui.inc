@@ -9,7 +9,8 @@
 #endif
 
 #define KP_G(x) (64 + (x))
-static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
+struct k_pg { const char *title; uint8_t p[4]; };
+static const struct k_pg k_pages[] = {
     {"PROGRAM", {255, 255, KP_G(KG_MODE), KP_G(KG_MVOICES)}},
 #if KASKADE_USER_SLOTS
     {"USER SOUNDS", {253, 253, 253, 253}},   /* Platz, Laden, Speichern */
@@ -36,9 +37,59 @@ static const struct { const char *title; uint8_t p[4]; } k_pages[] = {
     {"REVERB", {KP_G(KG_RVMIX), KP_G(KG_RVDEC), 250, 250}},   /* Hall: nur Kaskade Raw (zwei Kerne) */
 #endif
 };
-enum { K_PAGES = sizeof k_pages / sizeof k_pages[0] };
+/* Drum-Kit auf der gewählten Ebene (OSC1 WAV 61..80): eigene, kürzere Seitenfolge */
+static const struct k_pg k_dpages[] = {
+    {"PROGRAM", {255, 255, KP_G(KG_MODE), KP_G(KG_MVOICES)}},
+#if KASKADE_USER_SLOTS
+    {"USER SOUNDS", {253, 253, 253, 253}},
+#endif
+    {"DRUM KIT", {KL_O1WAVE, KL_O2FREQ, KL_AD, KL_CUT}},
+    {"DRUM SHAPE", {KL_RES, KL_DRIVE, KL_VEL, KL_O2FINE}},
+#if KASKADE_VOICES_N > 6
+    {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), 250, 250}},
+#else
+    {"OUTPUT", {KL_LEVEL, KP_G(KG_DIST), KP_G(KG_VOLUME), 250}},
+#endif
+    {"MOD FX", {KP_G(KG_FX), KP_G(KG_FXMIX), KP_G(KG_FXRATE), KP_G(KG_FXDEPTH)}},
+    {"DELAY", {KP_G(KG_DLYMIX), KP_G(KG_DLYDIV), KP_G(KG_DLYFB), 252}},
+#if KASKADE_VOICES_N > 6
+    {"REVERB", {KP_G(KG_RVMIX), KP_G(KG_RVDEC), 250, 250}},
+#endif
+};
+enum { K_PAGES_S = sizeof k_pages / sizeof k_pages[0], K_PAGES_D = sizeof k_dpages / sizeof k_dpages[0] };
 static unsigned k_page, k_cat, k_sel, k_user;
 static int k_target;   /* -1: alle Stimmen (in groove_screen_init gesetzt) */
+static unsigned k_layer_sel(void) { return k_target < 0 ? 0U : (unsigned)k_target; }
+static unsigned k_is_drum(void) { return kaskade_patch_get()->l[KASKADE_HAS_MULTI ? k_layer_sel() : 0U][KL_O1WAVE] > 60; }
+static const struct k_pg *k_pgs(void) { return k_is_drum() ? k_dpages : k_pages; }
+static unsigned k_npages(void) { return k_is_drum() ? K_PAGES_D : K_PAGES_S; }
+#define KPG(i) (k_pgs()[i])
+#define K_PAGES k_npages()
+/* Seite noch gültig? Wechsel Synth <-> Drums: auf die passende Seite (gleicher Titel, sonst Klang-Seite) */
+static void k_page_fix(void)
+{
+    static unsigned was = 2;
+    unsigned d = k_is_drum();
+    if (d == was && k_page < k_npages()) return;
+    if (was != 2 && d != was) {
+        const char *t = (was ? k_dpages : k_pages)[k_page < (was ? K_PAGES_D : K_PAGES_S) ? k_page : 0].title;
+        unsigned to = 2U - !KASKADE_USER_SLOTS;   /* OSCILLATORS / DRUM KIT */
+        if (!k_page) to = 0;
+        for (unsigned i = 0; i < k_npages(); ++i) if (!strcmp(k_pgs()[i].title, t)) to = i;
+        k_page = to;
+    }
+    was = d;
+    if (k_page >= k_npages()) k_page = k_npages() - 1U;
+}
+/* Beschriftung im Drum-Modus: dieselben Speicherplätze, andere Bedeutung */
+static const char *k_dlabel(unsigned p, const char *name)
+{
+    if (!k_is_drum()) return name;
+    switch (p) {
+    case KL_O1WAVE: return "KIT"; case KL_O2FREQ: return "TUNE"; case KL_O2FINE: return "FINE";
+    case KL_AD: return "DECAY"; case KL_CUT: return "TONE"; case KL_RES: return "SNAP"; default: return name;
+    }
+}
 
 static unsigned is_kaskade(unsigned t) { return kaskade_track() == t; }
 static unsigned k_bpm(void) { struct groove_view v = {0}; groove_get_view(0, 0, &v); return v.tempo; }
@@ -68,7 +119,7 @@ static void k_value(unsigned col, const char **label, char value[12])
 {
     const struct kaskade_patch *kp = kaskade_patch_get();
     k_unit = "";
-    unsigned p = k_pages[k_page].p[col];
+    unsigned p = KPG(k_page).p[col];
     if (p == 255) {
         if (!col) { *label = "CATEGORY"; strncpy(value, kaskade_category_name(k_cat), 11); value[11] = 0; }
         else { *label = "PRESET"; decimal(value, (int)k_sel + 1, 2); }
@@ -85,8 +136,15 @@ static void k_value(unsigned col, const char **label, char value[12])
     /* Echte Einheiten: Hz, ms/s, dB, Halbtöne, Oktaven, % */
     const fm1_param_t *d = p >= 64 ? kaskade_global_param(p - 64) : kaskade_layer_param(p);
     unsigned v = p >= 64 ? kp->g[p - 64] : kp->l[k_layer()][p];
-    *label = d->name;
+    *label = k_dlabel(p, d->name);
     k_unit = kaskade_format(p, v, value);
+    if (p < 64 && k_is_drum()) {   /* Drum-Makros als Prozent / Abweichung */
+        if (p == KL_AD) { int pct = 0; float m = 1.0f; int st = (int)v - 83; while (st >= 24) { m *= 2.0f; st -= 24; } while (st < 0) { m *= 0.5f; st += 24; }
+                          m *= 1.0f + (float)st / 24.0f * 0.9f; pct = (int)(m * 100.0f + 0.5f); decimal(value, pct, 1); k_unit = "%"; }
+        else if (p == KL_CUT) { int t = (int)v - 92; value[0] = t > 0 ? '+' : t < 0 ? '-' : ' '; decimal(value + (t != 0), t < 0 ? -t : t, 1); if (!t) strcpy(value, "0"); k_unit = ""; }
+        else if (p == KL_RES) { int t = (int)v - 20; value[0] = t > 0 ? '+' : '-'; decimal(value + (t != 0), t < 0 ? -t : t, 1); if (!t) strcpy(value, "0"); k_unit = ""; }
+        else if (p == KL_O1WAVE && v <= 60) { strcpy(value, "SYNTH"); k_unit = ""; }
+    }
 }
 static void k_sync_browser(void)
 {
@@ -148,6 +206,7 @@ static void k_logo(unsigned x, unsigned y, unsigned n)
 }
 static __attribute__((noinline)) void kaskade_draw(void)
 {
+    k_page_fix();
     if (paint_rendering && paint_top + PAINT_ROWS <= 32) return;
     const struct kaskade_patch *kp = kaskade_patch_get();
     unsigned mask = kaskade_active_mask(), multi = kp->g[KG_MODE] == KASKADE_MULTI;
@@ -163,7 +222,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
     k_cheeks(32);
     /* Kopf: Seitentitel groß (Programmliste: Kategorie), rechts die Programmnummer */
     if (!KASKADE_SYNTH) { text(132, 36, "T", 1, K_LINE, BACK); number(138, 36, track + 1, 1, 1, K_CREAM, BACK); }
-    const char *ttl = k_page ? k_pages[k_page].title : kaskade_category_name(k_cat);
+    const char *ttl = k_page ? KPG(k_page).title : kaskade_category_name(k_cat);
     text(10, 38, ttl, strlen(ttl) <= 14 ? 2 : 1, K_CREAM, BACK);
     unsigned pi = kp->layer_preset[k_layer()], pn = pi < kaskade_preset_count() ? pi - kaskade_category_first(kaskade_preset_category(pi)) + 1 : 0;
     paint_fill(190, 34, 44, 24, K_SEL);
@@ -194,12 +253,12 @@ static __attribute__((noinline)) void kaskade_draw(void)
             number(12, y + 5, first + r + 1, 2, 1, K_LED, bg);
             text(32, y + 1, kaskade_preset_name(i), 2, at ? K_CREAM : K_LINE, bg);   /* große Schrift */
         }
-    } else if (k_pages[k_page].p[0] != 253) {
+    } else if (KPG(k_page).p[0] != 253) {
         /* Vier Drehknöpfe mit Zeiger, Name darunter, Wert in Rot */
         for (unsigned i = 0; i < 4; ++i) {
             static const int8_t dir[28][2] = {{-7,7},{-8,6},{-9,4},{-10,3},{-10,1},{-10,-1},{-10,-3},{-9,-4},{-8,-6},{-7,-7},{-6,-8},{-4,-9},{-3,-10},{-1,-10},
                                               {1,-10},{3,-10},{4,-9},{6,-8},{7,-7},{8,-6},{9,-4},{10,-3},{10,-1},{10,1},{10,3},{9,4},{8,6},{7,7}};
-            unsigned p = k_pages[k_page].p[i], value, mx;
+            unsigned p = KPG(k_page).p[i], value, mx;
             int cx = 36 + 56 * (int)i, cy = 102;
             const char *label; char shown[12];
             if (p == 250) continue;
@@ -221,7 +280,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
             k_ctext(cx, 170, k_unit, K_LINE);
         }
         /* Kurvenfenster: Hüllkurve bzw. Filterverlauf, wie auf einem kleinen Oszilloskop */
-        unsigned p0 = k_pages[k_page].p[0];
+        unsigned p0 = KPG(k_page).p[0];
         if (p0 == KL_O1OCT || p0 == KL_O3OCT || p0 == KL_LWAVE || p0 == KL_M1 || p0 == KP_G(KG_DLYMIX)) {
             const uint8_t *L = kp->l[k_layer()];
             frame(14, 186, 212, 44, K_LEDOFF);
@@ -298,7 +357,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
         text(10, 232, "MODE", 1, K_LINE, BACK); text(40, 232, kaskade_routed() ? "LOOPS" : mn[kp->g[KG_MODE] & 3], 1, K_LED, BACK);
         text(100, 232, "VOICES", 1, K_LINE, BACK); number(142, 232, (int)kaskade_voice_count(kp->g[KG_MVOICES]), 2, 1, K_LED, BACK);
     }
-    if (k_pages[k_page].p[0] == 253)
+    if (KPG(k_page).p[0] == 253)
         for (unsigned col = 0; col < 4; ++col) {
             const char *label; char value[12];
             k_value(col, &label, value);
@@ -311,7 +370,7 @@ static __attribute__((noinline)) void kaskade_draw(void)
 static void k_col_edit(unsigned pg, unsigned col, int d, uint32_t now)
 {
     const struct kaskade_patch *kp = kaskade_patch_get();
-    unsigned p = k_pages[pg].p[col];
+    unsigned p = KPG(pg).p[col];
 #if KASKADE_USER_SLOTS
     if (p == 253) {
         if (!col) k_user = (unsigned)clamp((int)k_user + d, 0, KASKADE_USER_SLOTS - 1);
@@ -350,6 +409,12 @@ static void k_col_edit(unsigned pg, unsigned col, int d, uint32_t now)
         if (p - 64 == KG_MODE && kaskade_patch_get()->g[KG_MODE] != KASKADE_MULTI) k_target = -1;
         if (p - 64 == KG_MVOICES && k_target >= k_voices(kaskade_patch_get())) k_target = -1;
 #endif
+    } else if (p == KL_O1WAVE) {
+        /* Synth-Seite: Wellenform bis PLS (60); Drum-Seite: Kit 1..20, ganz links (60) zurück zum Synth */
+        int t = kp->g[KG_MODE] == KASKADE_MULTI || kaskade_routed() ? k_target : -1, drum = k_is_drum();
+        int v = (int)kp->l[t < 0 ? 0 : t][KL_O1WAVE] + d;
+        v = drum ? clamp(v, 60, 60 + (int)kaskade_kit_count()) : clamp(v, 0, 60);
+        kaskade_layer_value(t, KL_O1WAVE, (unsigned)v);
     } else {
         const fm1_param_t *l = kaskade_layer_param(p);
         kaskade_layer_edit(kp->g[KG_MODE] == KASKADE_MULTI || kaskade_routed() ? k_target : -1, p, l->names || l->max <= 100 ? d : fm_encoder_delta(2 + col, (int16_t)d));
@@ -359,6 +424,7 @@ static void k_col_edit(unsigned pg, unsigned col, int d, uint32_t now)
 /* Drehgeber auf der Kaskade-Seite */
 static void kaskade_controls(const struct fm1_controls *controls, uint32_t now)
 {
+    k_page_fix();
     if (controls->encoders[1]) {
         k_page = (unsigned)clamp((int)k_page + controls->encoders[1], 0, K_PAGES - 1);
         if (!k_page) k_sync_browser();
@@ -423,6 +489,7 @@ static int kaskade_assign(unsigned t, unsigned on)
  * Ein Fader übernimmt erst, wenn er den aktuellen Wert erreicht (Pickup): nach einem Presetwechsel,
  * einem Bankwechsel oder einer Änderung am Drehknopf springt nichts. */
 static const uint8_t k_fad[2][4] = {{KL_CUT, KL_RES, KL_FEG, KL_LEVEL}, {KL_AA, KL_AD, KL_AS, KL_AR}};
+static const uint8_t k_fad_d[2][4] = {{KL_CUT, KL_RES, KL_DRIVE, KL_LEVEL}, {KL_O2FREQ, KL_AD, KL_VEL, KL_O2FINE}};   /* Drum-Kit */
 static int k_fad_target(void)
 {
     const struct kaskade_patch *kp = kaskade_patch_get();
@@ -434,8 +501,9 @@ static void kaskade_smk_faders(const struct kaskade_smk_input *in, uint32_t now)
     const struct kaskade_patch *kp = kaskade_patch_get();
     if (in->fader_bank != bank) { bank = in->fader_bank; armed = 0; }
     for (unsigned i = 0; i < 4; ++i) {
-        unsigned p = k_fad[bank & 1][i];
+        unsigned p = (k_is_drum() ? k_fad_d : k_fad)[bank & 1][i];
         const fm1_param_t *d = kaskade_layer_param(p);
+        const char *dname = k_dlabel(p, d->name);
         unsigned cur = kp->l[k_layer()][p], max = d->max ? d->max : 1;
         unsigned want = (in->fader[i] * max + 63U) / 127U;
         if ((armed >> i & 1U) && cur != mine[i]) armed &= (uint8_t)~(1U << i);   /* anderswo geändert */
@@ -447,7 +515,7 @@ static void kaskade_smk_faders(const struct kaskade_smk_input *in, uint32_t now)
             if (b == 0 || (a < 0) != (b < 0) || (b < 0 ? -b : b) * 32 <= (int)max) armed |= (uint8_t)(1U << i);
             else {
                 static char m[32];
-                strcpy(m, d->name); strcat(m, b > 0 ? " - FADER DOWN" : " - FADER UP");
+                strcpy(m, dname); strcat(m, b > 0 ? " - FADER DOWN" : " - FADER UP");
                 notice = m; notice_until = now + 900U;
             }
         }
@@ -459,7 +527,7 @@ static void kaskade_smk_faders(const struct kaskade_smk_input *in, uint32_t now)
         {
             static char m[32]; char v[12];
             const char *u = kaskade_format(p, mine[i], v);
-            strcpy(m, d->name); strcat(m, " "); strcat(m, v); if (u && u[0] && strlen(m) + strlen(u) < 30) strcat(m, u);
+            strcpy(m, dname); strcat(m, " "); strcat(m, v); if (u && u[0] && strlen(m) + strlen(u) < 30) strcat(m, u);
             notice = m; notice_until = now + 1200U;
         }
     }
@@ -471,12 +539,12 @@ static void kaskade_smk_next(const struct kaskade_smk_input *in, uint32_t now)
     if (pg >= K_PAGES) return;
     for (unsigned col = 0; col < 4; ++col) {
         if (!in->next[col]) continue;
-        unsigned p = k_pages[pg].p[col];
+        unsigned p = KPG(pg).p[col];
         k_col_edit(pg, col, in->next[col], now);
         if (p == 250 || p == 253 || p == 255) continue;
         const char *label; char value[12]; static char m[40];
         unsigned keep = k_page; k_page = pg; k_value(col, &label, value); k_page = keep;
-        strcpy(m, k_pages[pg].title); strcat(m, ": "); strcat(m, label); strcat(m, " ");
+        strcpy(m, KPG(pg).title); strcat(m, ": "); strcat(m, label); strcat(m, " ");
         if (strlen(m) + strlen(value) < 34) strcat(m, value);
         if (k_unit[0] && strlen(m) + strlen(k_unit) < 38) strcat(m, k_unit);
         notice = m; notice_until = now + 1500U;

@@ -84,13 +84,44 @@ static void ls_insert(int32_t t, unsigned note, unsigned vel, unsigned trk, unsi
     while (i && ls_ev[i - 1].t > t) { ls_ev[i] = ls_ev[i - 1]; --i; }
     ls_ev[i].t = t; ls_ev[i].note = (uint8_t)note; ls_ev[i].vel = (uint8_t)vel; ls_ev[i].trk = (uint8_t)trk; ls_ev[i].take = (uint8_t)take;
 }
+/* Reihenfolge: Zeit, bei gleicher Zeit erst Loslassen, dann Anschlagen (sonst würgt das Loslassen einer
+ * vorigen Note die neue gleich wieder ab, z. B. nach der Quantisierung) */
+static int ls_after(const struct ls_ev *a, const struct ls_ev *b) { return a->t != b->t ? a->t > b->t : a->vel && !b->vel; }
 static void ls_sort(void)
 {
     for (unsigned i = 1; i < ls_count; ++i) {
         struct ls_ev e = ls_ev[i]; unsigned j = i;
-        while (j && ls_ev[j - 1].t > e.t) { ls_ev[j] = ls_ev[j - 1]; --j; }
+        while (j && ls_after(&ls_ev[j - 1], &e)) { ls_ev[j] = ls_ev[j - 1]; --j; }
         ls_ev[j] = e;
     }
+}
+/* Nach jeder Aufnahme (auch Overdub): Anschläge auf das 16tel-Raster, das Loslassen wandert mit (Notenlänge
+ * bleibt), mindestens ein 64tel lang. Nur der eben aufgenommene Take; die Zeiten sind schon in die Schleife gefaltet. */
+enum { LS_Q = LP_TPB / 4 };
+static void ls_quantize(unsigned t, unsigned take)
+{
+    int32_t len = (int32_t)ls_tr[t].len;
+    if (len <= 0) return;
+    static int32_t shift[128], onq[128];
+    uint32_t open[4] = {0, 0, 0, 0};
+    for (unsigned i = 0; i < ls_count; ++i) {
+        struct ls_ev *e = &ls_ev[i];
+        if (e->trk != t || e->take != take) continue;
+        unsigned n = e->note;
+        if (e->vel) {
+            int32_t q = (e->t + LS_Q / 2) / LS_Q * LS_Q;
+            shift[n] = q - e->t; onq[n] = q; LP_SET(open, n, 1);
+            e->t = q;
+        } else if (LP_BIT(open, n)) {
+            int32_t x = e->t + shift[n];
+            if (x < onq[n] + LS_Q / 4) x = onq[n] + LS_Q / 4;
+            e->t = x; LP_SET(open, n, 0);
+        }
+    }
+    for (unsigned i = 0; i < ls_count; ++i) if (ls_ev[i].trk == t && ls_ev[i].take == take) {
+        int32_t x = ls_ev[i].t % len; ls_ev[i].t = x < 0 ? x + len : x;
+    }
+    ls_sort();
 }
 static void ls_silence(unsigned t)
 {
@@ -183,6 +214,7 @@ static void ls_finish(void)
         int32_t x = ls_ev[i].t % (int32_t)len; ls_ev[i].t = x < 0 ? x + (int32_t)len : x;
     }
     ls_sort();
+    ls_quantize(t, tr->take);
     /* erste Spur, REC etwas zu spät getippt: die Noten vom Anfang sofort nachspielen */
     if (first && span >= (float)len && span - (float)len < LP_TPB / 4 && ls_audible(t))
         ls_span(t, -1.0f, span - (float)len);
@@ -195,7 +227,7 @@ static void ls_start(void)   /* alle Spuren von vorn */
 static void ls_stop(void)
 {
     if (ls_mode == LS_REC) ls_finish();
-    if (ls_mode == LS_DUB) ls_mode = LS_IDLE;
+    if (ls_mode == LS_DUB) { ls_mode = LS_IDLE; ls_quantize(ls_rt, ls_tr[ls_rt].take); }
     ls_run = 0; memset(ls_rec_on, 0, sizeof ls_rec_on);
     for (unsigned t = 0; t < LS_TRACKS; ++t) ls_silence(t);
 }
@@ -244,7 +276,7 @@ static const char *ls_rec_tap(void)
     struct ls_track *tr = &ls_tr[ls_sel];
     if (ls_mode == LS_ARMED) { ls_mode = LS_IDLE; ls_g = 0; return "REC CANCELLED"; }
     if (ls_mode == LS_REC) { ls_finish(); return ls_tr[ls_rt].used ? "LOOP - REC: OVERDUB  HOLD REC: CLEAR" : "NOTHING RECORDED"; }
-    if (ls_mode == LS_DUB) { ls_mode = LS_IDLE; memset(ls_rec_on, 0, sizeof ls_rec_on); return "OVERDUB OFF"; }
+    if (ls_mode == LS_DUB) { ls_mode = LS_IDLE; memset(ls_rec_on, 0, sizeof ls_rec_on); ls_quantize(ls_rt, ls_tr[ls_rt].take); return "OVERDUB OFF - QUANTIZED"; }
     ls_rt = ls_sel; memset(ls_rec_on, 0, sizeof ls_rec_on);
     if (!ls_base) { ls_mode = LS_ARMED; ls_g = 0; ls_count = 0; memset(ls_tr, 0, sizeof ls_tr); ls_tr[ls_sel].take = 1; return "REC READY - FIRST NOTE STARTS"; }
     if (!ls_run) ls_start();
@@ -319,7 +351,8 @@ int loopstation_load(unsigned slot)
 }
 static unsigned k_find(const char *title)
 {
-    for (unsigned i = 0; i < K_PAGES; ++i) if (!strcmp(k_pages[i].title, title)) return i;
+    for (unsigned i = 0; i < K_PAGES; ++i) if (!strcmp(KPG(i).title, title)) return i;
+    if (k_is_drum() && strcmp(title, "PROGRAM")) for (unsigned i = 0; i < K_PAGES; ++i) if (!strcmp(KPG(i).title, "DRUM KIT")) return i;
     return 0;
 }
 static void k_jump3(const char *a, const char *b, const char *c)
@@ -852,7 +885,8 @@ static int synth_apply(const struct fm1_controls *controls_in, uint32_t now)
 #if KASKADE_SMK
     if (smk_in.help & 1U) { notice = "K5 SEITE K6 PRESET K7 STIMME K8 VOL"; notice_until = now + 2500U; }
     if (smk_in.help & 2U) {
-        notice = smk_in.fader_bank ? "FADER B: ATTACK DECAY SUSTAIN REL" : "FADER A: CUTOFF RESO F-ENV LEVEL";
+        notice = k_is_drum() ? (smk_in.fader_bank ? "FADER B: TUNE DECAY VELO FINE" : "FADER A: TONE SNAP DRIVE LEVEL")
+                             : smk_in.fader_bank ? "FADER B: ATTACK DECAY SUSTAIN REL" : "FADER A: CUTOFF RESO F-ENV LEVEL";
         notice_until = now + 2500U;
     }
     if (smk_in.pick) kaskade_smk_pick(smk_in.pick, now);

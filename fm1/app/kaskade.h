@@ -69,6 +69,9 @@ unsigned kaskade_category_first(unsigned c);  /* Index des ersten Presets */
 unsigned kaskade_category_size(unsigned c);
 const char *kaskade_preset_name(unsigned i);
 unsigned kaskade_preset_category(unsigned i);
+/* Drum-Kits (OSC1 WAV 61..80): Name von Kit 1..20 */
+const char *kaskade_kit_name(unsigned kit);
+unsigned kaskade_kit_count(void);
 /* layer < 0: ganzes Instrument (Multi-Modus bleibt erhalten) */
 void kaskade_preset_load(unsigned i, int layer);
 
